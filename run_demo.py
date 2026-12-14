@@ -22,7 +22,7 @@ import os
 import numpy as np
 
 from aggregator import Aggregator, write_jsonl
-from config import FEATURES, WRITE_FC, calibrate, load_intervals
+from config import FEATURES, STEP, WRITE_FC, calibrate, load_intervals
 from detectors import ModbusIsolationForest, ModbusWriteRule
 from evaluate import _time_split
 from features import SEQ_FEATURES, load_records, relabel_by_intervals, window_features, window_sequences
@@ -94,7 +94,10 @@ def main():
     ap.add_argument("--no-rule", action="store_true")
     ap.add_argument("--no-autoencoder", action="store_true")
     ap.add_argument("--no-iforest", action="store_true", help="skip the Isolation Forest (Method 2 + write rule only)")
-    ap.add_argument("--ae-epochs", type=int, default=30)
+    ap.add_argument("--ae-epochs", type=int, default=None,
+                    help="default: 30 at --ae-train-step 5, 6 at step 1 (about the same number of weight updates)")
+    ap.add_argument("--ae-train-step", type=int, default=1,
+                    help="records between autoencoder training windows (1 = every alignment; 5 = the old behaviour)")
     ap.add_argument("--explain", action="store_true", help="explain high/critical alerts with the local SLM")
     ap.add_argument("--threshold", choices=["p98", "p995"], default="p98",
                     help="operating point: p98 (score >= 0.5) or p995 (score >= 1.0)")
@@ -140,9 +143,15 @@ def main():
     ae = None
     if not a.no_autoencoder:
         from autoencoder import ModbusAutoencoder
-        _, X_tr = window_sequences(tr)
-        _, X_cal = window_sequences(cal)
-        ae = ModbusAutoencoder(epochs=a.ae_epochs).fit(X_tr, calib=X_cal)
+        # Training and calibration windows start at every record (step 1), so the network sees a pause at
+        # every position of a window. With step 5, a connection that polls in bursts of 5 puts its pause at
+        # the same position in every window, the network learns that position, and one extra or missing
+        # message later makes every window look new. Scoring keeps step 5 (the same windows as the forest).
+        _, X_tr = window_sequences(tr, step=a.ae_train_step)
+        _, X_cal = window_sequences(cal, step=a.ae_train_step)
+        epochs = a.ae_epochs or max(1, round(30 * a.ae_train_step / STEP))   # about the same number of steps
+        print(f"   autoencoder: {len(X_tr):,} training windows (step {a.ae_train_step}), {epochs} epochs")
+        ae = ModbusAutoencoder(epochs=epochs).fit(X_tr, calib=X_cal)
         _, X_te = window_sequences(te)
         s_te = calibrate(ae.raw_scores_array(X_te), ae.p50, ae.p98, ae.p995)
         for thr, lim in (("p98", 0.5), ("p995", 1.0)):

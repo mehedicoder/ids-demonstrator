@@ -36,9 +36,9 @@ def _pair_streams(df):
             yield src, dst, g.sort_values("ts")
 
 
-def _win(a):
-    """(n,) array -> (n_windows, WINDOW) view, windows starting every STEP records."""
-    return sliding_window_view(a, WINDOW)[::STEP]
+def _win(a, step=STEP):
+    """(n,) array -> (n_windows, WINDOW) view, windows starting every `step` records."""
+    return sliding_window_view(a, WINDOW)[::step]
 
 
 def _mode_smallest(win, values):
@@ -97,9 +97,11 @@ def window_features(df):
     return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=cols)
 
 
-def window_sequences(df):
+def window_sequences(df, step=STEP):
     """Return (meta_df, X) where X has shape (n_windows, WINDOW, len(SEQ_FEATURES)).
-    X is unscaled; the autoencoder standardises it."""
+    X is unscaled; the autoencoder standardises it. `step` = records between window starts:
+    STEP for scoring (same windows as window_features); 1 gives every alignment, which the
+    autoencoder needs for training so it does not learn where in a window a pause happens to fall."""
     metas, seqs = [], []
     for src, dst, g in _pair_streams(df):
         ts = g.ts.values
@@ -116,12 +118,12 @@ def window_sequences(df):
             np.log1p(np.clip(g.latency_ms.values, 0, None)),
             g.exception.values,
         ]).astype(np.float32)
-        seqs.append(sliding_window_view(M, (WINDOW, M.shape[1]))[::STEP, 0])
-        tw, fw = _win(ts), _win(fc)
+        seqs.append(sliding_window_view(M, (WINDOW, M.shape[1]))[::step, 0])
+        tw, fw = _win(ts, step), _win(fc, step)
         metas.append(pd.DataFrame({
             "t_start": tw[:, 0], "t_end": tw[:, -1], "src_ip": src, "dst_ip": dst,
             "dominant_fc": _mode_smallest(fw, sorted(np.unique(fw))).astype(int),
-            "label": _labels(_win(g.label.values)),
+            "label": _labels(_win(g.label.values, step)),
         }))
     if not seqs:
         return (pd.DataFrame(columns=["t_start", "t_end", "src_ip", "dst_ip", "dominant_fc", "label"]),
