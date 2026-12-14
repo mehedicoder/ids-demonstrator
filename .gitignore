@@ -1,0 +1,18 @@
+# data and results stay local
+data/*.csv
+data/pcap/*.pcap
+data/pcap/*.pcapng
+out/*
+!out/.gitkeep
+
+# large captures / models anywhere
+*.pcap
+*.pcapng
+*.pt
+*.joblib
+*.npz
+
+__pycache__/
+*.pyc
+.idea/
+.DS_Store

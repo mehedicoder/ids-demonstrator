@@ -1,0 +1,23 @@
+services:
+  ids:
+    build: .
+    image: ids-demonstrator
+    volumes:
+      - ./data:/app/data      # put real CSVs here
+      - ./out:/app/out        # alerts.jsonl + model.joblib appear here
+    environment:
+      - OLLAMA_URL=http://ollama:11434/api/generate
+    # e.g. `docker compose run ids --explain` or `--no-rule`
+    command: []
+
+  # Optional local LLM for --explain (start with: docker compose --profile llm up -d ollama)
+  ollama:
+    image: ollama/ollama
+    profiles: ["llm"]
+    volumes:
+      - ollama:/root/.ollama
+    ports:
+      - "11434:11434"
+
+volumes:
+  ollama:
