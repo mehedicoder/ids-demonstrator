@@ -6,6 +6,7 @@ explain with a local SLM. Writes out/alerts.jsonl .
   python run_demo.py --train data/benign.csv --demo data/attack.csv   # your own captures, default settings
   python run_demo.py --explain          # + local Ollama explanations
   python run_demo.py --no-autoencoder   # Isolation Forest + write rule (no autoencoder)
+  python run_demo.py --no-iforest       # autoencoder + write rule (no Isolation Forest)
   python run_demo.py --allowed-writers "192.168.0.22,192.168.0.23"   # set the writers by hand
 
 Tuning options (defaults keep the previous behaviour):
@@ -21,12 +22,40 @@ import os
 import numpy as np
 
 from aggregator import Aggregator, write_jsonl
-from config import FEATURES, WRITE_FC, load_intervals
+from config import FEATURES, WRITE_FC, calibrate, load_intervals
 from detectors import ModbusIsolationForest, ModbusWriteRule
 from evaluate import _time_split
-from features import load_records, relabel_by_intervals, window_features, window_sequences
+from features import SEQ_FEATURES, load_records, relabel_by_intervals, window_features, window_sequences
 
 RULE_ID = "modbus-write-allowlist-rule"
+
+
+def ae_feature_errors(ae, X):
+    """Per window and feature: mean squared reconstruction error, and the largest |z| of the input."""
+    import torch
+    Z = ae._standardise(X)
+    err = np.empty((len(Z), Z.shape[2]))
+    ae.net.eval()
+    with torch.no_grad():
+        for i in range(0, len(Z), 1024):
+            b = torch.from_numpy(Z[i:i + 1024]).to(ae.device)
+            err[i:i + len(b)] = ((ae.net(b) - b) ** 2).mean(dim=1).cpu().numpy()
+    return err, np.abs(Z).max(axis=1)
+
+
+def ae_diagnose(err_cal, err_ben, zmax_ben, meta_ben, sd):
+    """Why are benign windows flagged? Which feature carries their error, compared with calibration."""
+    if not len(err_ben):
+        return
+    print(f"   AE diagnosis: {len(err_ben):,} benign-labelled demo windows flagged")
+    top = np.bincount(err_ben.argmax(axis=1), minlength=err_ben.shape[1])
+    print(f"      {'feature':10}{'train sd':>12}{'calib err':>12}{'flagged err':>13}{'max |z|':>12}{'largest in':>12}")
+    for k, f in enumerate(SEQ_FEATURES):
+        print(f"      {f:10}{sd[k]:12.4g}{err_cal[:, k].mean():12.4g}{err_ben[:, k].mean():13.4g}"
+              f"{zmax_ben[:, k].max():12.4g}{100 * top[k] / len(err_ben):11.1f}%")
+    by_conn = meta_ben.groupby(["src_ip", "dst_ip"]).size().sort_values(ascending=False).head(6)
+    print("      flagged benign windows by connection: "
+          + ", ".join(f"{s}->{d} {n:,}" for (s, d), n in by_conn.items()))
 
 
 def feature_baselines(w, scope):
@@ -64,6 +93,7 @@ def main():
                          "sends writes in the benign training data")
     ap.add_argument("--no-rule", action="store_true")
     ap.add_argument("--no-autoencoder", action="store_true")
+    ap.add_argument("--no-iforest", action="store_true", help="skip the Isolation Forest (Method 2 + write rule only)")
     ap.add_argument("--ae-epochs", type=int, default=30)
     ap.add_argument("--explain", action="store_true", help="explain high/critical alerts with the local SLM")
     ap.add_argument("--threshold", choices=["p98", "p995"], default="p98",
@@ -83,12 +113,14 @@ def main():
     # from windows the model has not been trained on; the last 15% measure false alarms
     tr, cal, te = _time_split(benign)
     train_w, cal_w, test_w = window_features(tr), window_features(cal), window_features(te)
-    iforest = ModbusIsolationForest().fit(train_w[FEATURES].values, calib=cal_w[FEATURES].values)
-    iforest.save("out/model.joblib")
     print(f"   {len(train_w)} training windows, {len(cal_w)} calibration windows, {len(test_w)} test windows")
-    for thr in ("p98", "p995"):
-        flagged = np.mean([e["is_anomaly"] for e in iforest.detect(test_w, threshold=thr)])
-        print(f"   held-out benign test windows flagged at {thr}: {100 * flagged:.2f}%")
+    iforest = None
+    if not a.no_iforest:
+        iforest = ModbusIsolationForest().fit(train_w[FEATURES].values, calib=cal_w[FEATURES].values)
+        iforest.save("out/model.joblib")
+        for thr in ("p98", "p995"):
+            flagged = np.mean([e["is_anomaly"] for e in iforest.detect(test_w, threshold=thr)])
+            print(f"   held-out benign test windows flagged at {thr}: {100 * flagged:.2f}%")
     # normal range of each feature, overall and per connection, so explanations compare an
     # alert with the normal behaviour of its own connection
     baselines = feature_baselines(train_w, "all connections (this connection was not in the training data)")
@@ -111,6 +143,10 @@ def main():
         _, X_tr = window_sequences(tr)
         _, X_cal = window_sequences(cal)
         ae = ModbusAutoencoder(epochs=a.ae_epochs).fit(X_tr, calib=X_cal)
+        _, X_te = window_sequences(te)
+        s_te = calibrate(ae.raw_scores_array(X_te), ae.p50, ae.p98, ae.p995)
+        for thr, lim in (("p98", 0.5), ("p995", 1.0)):
+            print(f"   AE held-out benign test windows flagged at {thr}: {100 * np.mean(s_te >= lim):.2f}%")
 
     print(f"2) Scoring demo traffic (threshold {a.threshold}) ...")
     demo = load_records(a.demo)
@@ -119,17 +155,23 @@ def main():
     demo_w = window_features(demo)
     agg = Aggregator()
 
-    ev = iforest.detect(demo_w, threshold=a.threshold)
-    agg.ingest(ev)
-    print(f"   {iforest.model_id}: {sum(e['is_anomaly'] for e in ev)}/{len(ev)} flagged")
-    window_metrics(iforest.model_id, demo_w.label.values, np.array([e["is_anomaly"] for e in ev]), demo_w)
+    if iforest is not None:
+        ev = iforest.detect(demo_w, threshold=a.threshold)
+        agg.ingest(ev)
+        print(f"   {iforest.model_id}: {sum(e['is_anomaly'] for e in ev)}/{len(ev)} flagged")
+        window_metrics(iforest.model_id, demo_w.label.values, np.array([e["is_anomaly"] for e in ev]), demo_w)
 
     if ae is not None:
         meta, X = window_sequences(demo)
         ev_ae = ae.detect(meta, X, threshold=a.threshold)
         agg.ingest(ev_ae)
         print(f"   {ae.model_id}: {sum(e['is_anomaly'] for e in ev_ae)}/{len(ev_ae)} flagged")
-        window_metrics(ae.model_id, meta.label.values, np.array([e["is_anomaly"] for e in ev_ae]))
+        flags = np.array([e["is_anomaly"] for e in ev_ae])
+        window_metrics(ae.model_id, meta.label.values, flags)
+        ben = flags & (meta.label.values == "benign")
+        err_cal, _ = ae_feature_errors(ae, X_cal)
+        err_ben, zmax_ben = ae_feature_errors(ae, X[ben])
+        ae_diagnose(err_cal, err_ben, zmax_ben, meta[ben], np.asarray(ae.sd))
 
     if not a.no_rule:
         ev_rule = ModbusWriteRule(writers).detect(demo_w)
