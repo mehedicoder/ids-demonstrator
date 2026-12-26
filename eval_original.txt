@@ -1,0 +1,67 @@
+Method 1: Isolation Forest ...
+
+================ operating point tau98 (98th percentile benign) ================
+attack / technique                iforest        
+port-scan T0846                   100%           
+ip-scan T0846                     100%           
+mitm T0830                        -              
+ddos T0814                        100%           
+replay T0831                      100%           
+command-injection T0855           100%           
+-------------------------------------------------
+benign FPR                        0.017          
+precision                         0.746          
+recall                            1.000          
+f1                                0.854          
+
+================ operating point tau99.5 (99.5th percentile benign) ================
+attack / technique                iforest        
+port-scan T0846                   100%           
+ip-scan T0846                     100%           
+mitm T0830                        -              
+ddos T0814                        100%           
+replay T0831                      100%           
+command-injection T0855           100%           
+-------------------------------------------------
+benign FPR                        0.006          
+precision                         0.889          
+recall                            1.000          
+f1                                0.941          
+
+units: iforest=windows (train 1677)
+note: aggregate P/R/F1 is DoS-weighted; read per-attack TPR for sequence attacks.
+
+Method 2: Autoencoder ...
+    AE epoch  5  recon_mse 0.00277
+    AE epoch 10  recon_mse 0.00189
+
+================ operating point tau98 (98th percentile benign) ================
+attack / technique                autoencoder    
+port-scan T0846                   -              
+ip-scan T0846                     -              
+mitm T0830                        -              
+ddos T0814                        -              
+replay T0831                      -              
+command-injection T0855           -              
+-------------------------------------------------
+benign FPR                        1.000          
+precision                         0.997          
+recall                            1.000          
+f1                                0.999          
+
+================ operating point tau99.5 (99.5th percentile benign) ================
+attack / technique                autoencoder    
+port-scan T0846                   -              
+ip-scan T0846                     -              
+mitm T0830                        -              
+ddos T0814                        -              
+replay T0831                      -              
+command-injection T0855           -              
+-------------------------------------------------
+benign FPR                        1.000          
+precision                         0.997          
+recall                            1.000          
+f1                                0.999          
+
+units: autoencoder=10 (train sequences)
+note: aggregate P/R/F1 is DoS-weighted; read per-attack TPR for sequence attacks.
