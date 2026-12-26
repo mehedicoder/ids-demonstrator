@@ -1,0 +1,301 @@
+1) Training on benign traffic ...
+   1677 training windows, 358 calibration windows, 357 test windows
+   held-out benign test windows flagged at p98: 0.84%
+   held-out benign test windows flagged at p995: 0.56%
+   per-connection baselines for 2 connections
+   allowed writers (learned from the benign data): 192.168.0.21 (614 writes)
+    AE epoch  3  recon_mse 0.70930
+2) Scoring demo traffic (threshold p98) ...
+   modbus-iforest-v1: 115/1486 flagged
+   modbus-iforest-v1: benign windows flagged (FPR) 1.93% of 1,398
+   modbus-iforest-v1: T0814 windows flagged 100.0% of 60
+   modbus-iforest-v1: T0831 windows flagged 100.0% of 6
+   modbus-iforest-v1: T0846 windows flagged 100.0% of 19
+   modbus-iforest-v1: T0855 windows flagged 100.0% of 3
+   modbus-iforest-v1: attack windows by direction
+      T0814  192.168.0.42 -> 192.168.0.11     100.0% of 60
+      T0831  192.168.0.42 -> 192.168.0.12     100.0% of 6
+      T0846  192.168.0.42 -> 192.168.0.12     100.0% of 19
+      T0855  192.168.0.42 -> 192.168.0.11     100.0% of 3
+   modbus-cnn-bilstm-ae-v1: 114/1486 flagged
+   modbus-cnn-bilstm-ae-v1: benign windows flagged (FPR) 2.15% of 1,398
+   modbus-cnn-bilstm-ae-v1: T0814 windows flagged 100.0% of 60
+   modbus-cnn-bilstm-ae-v1: T0831 windows flagged 33.3% of 6
+   modbus-cnn-bilstm-ae-v1: T0846 windows flagged 100.0% of 19
+   modbus-cnn-bilstm-ae-v1: T0855 windows flagged 100.0% of 3
+   BERT analyzer: extracting 12 features and scoring ...
+   bert-analyzer: 744/1486 flagged (threshold=0.668)
+3) Aggregating ...
+   alerts: 268 total, 262 on benign-labelled traffic, 6 on attack-labelled
+
+268 alerts -> out/alerts.jsonl
+
+sev      src -> dst                    models  events  hint                        truth
+high     192.168.0.21 -> 192.168.0.11  2       3       Unclassified anomaly        benign
+high     192.168.0.21 -> 192.168.0.12  2       2       Unclassified anomaly        benign
+high     192.168.0.21 -> 192.168.0.11  2       6       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       2       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  1       4       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       2       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       2       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       1       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.11  1       5       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  1       6       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  1       3       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.11  1       9       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  1       3       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       2       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  1       3       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.11  1       6       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  1       4       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       2       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  1       10      Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       2       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.11  1       4       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       2       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       2       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  1       3       Unclassified anomaly        benign
+critical 192.168.0.21 -> 192.168.0.11  3       7       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  1       4       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.11  1       3       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  1       4       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.11  1       3       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  2       4       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.11  2       3       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       2       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       2       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.11  1       5       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       1       Unclassified anomaly        benign
+critical 192.168.0.21 -> 192.168.0.12  2       9       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.11  1       4       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       1       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.11  1       3       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       2       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       2       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       2       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       2       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       1       Unclassified anomaly        benign
+high     192.168.0.21 -> 192.168.0.11  2       2       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       2       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  1       4       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.11  1       4       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  1       5       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.11  1       3       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       2       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       2       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  1       3       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       2       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       2       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       1       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.11  1       3       Unclassified anomaly        benign
+high     192.168.0.21 -> 192.168.0.12  2       4       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       2       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       2       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       2       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  1       3       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       2       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       2       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.11  1       3       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  1       4       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       2       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  1       4       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       2       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.11  1       3       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       1       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.11  1       5       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       2       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.11  2       6       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  1       3       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       2       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.11  1       3       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  1       3       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       2       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+critical 192.168.0.21 -> 192.168.0.11  3       5       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  1       3       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       2       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       2       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       2       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  1       3       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.11  1       6       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  1       4       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.11  1       6       Unclassified anomaly        benign
+critical 192.168.0.21 -> 192.168.0.12  3       16      Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.11  1       5       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       1       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  1       3       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  2       6       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.11  1       3       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+critical 192.168.0.21 -> 192.168.0.12  3       17      Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       2       Unclassified anomaly        benign
+high     192.168.0.21 -> 192.168.0.11  3       4       Unclassified anomaly        benign
+critical 192.168.0.42 -> 192.168.0.12  3       60      T0814 Denial of Service     T0846
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       2       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       1       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.11  1       3       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       2       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.11  1       8       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  2       9       Unclassified anomaly        benign
+high     192.168.0.21 -> 192.168.0.11  3       8       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       2       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       2       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  1       3       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       2       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  2       13      Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       2       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+high     192.168.0.21 -> 192.168.0.12  3       9       Unclassified anomaly        benign
+high     192.168.0.21 -> 192.168.0.11  3       3       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       2       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.11  1       3       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       2       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  2       3       Unclassified anomaly        benign
+critical 192.168.0.42 -> 192.168.0.11  3       180     T0814 Denial of Service     T0814
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  1       20      Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.11  1       5       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       1       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  1       4       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       2       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  1       3       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  1       4       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       2       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  1       3       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       2       Unclassified anomaly        benign
+high     192.168.0.21 -> 192.168.0.12  2       7       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.11  1       3       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  1       6       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.11  1       3       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.11  1       3       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  1       7       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       2       Unclassified anomaly        benign
+high     192.168.0.42 -> 192.168.0.11  3       3       Unclassified anomaly        T0855
+high     192.168.0.42 -> 192.168.0.11  3       3       Unclassified anomaly        T0855
+high     192.168.0.42 -> 192.168.0.11  3       3       Unclassified anomaly        T0855
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  1       4       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+high     192.168.0.21 -> 192.168.0.11  3       9       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  1       5       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       2       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  1       4       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       2       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       2       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       2       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       2       Unclassified anomaly        benign
+critical 192.168.0.21 -> 192.168.0.11  2       7       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       2       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  2       3       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       2       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       2       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+high     192.168.0.21 -> 192.168.0.12  2       7       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       2       Unclassified anomaly        benign
+high     192.168.0.21 -> 192.168.0.11  2       4       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  2       2       Unclassified anomaly        benign
+critical 192.168.0.42 -> 192.168.0.12  3       11      Unclassified anomaly        T0831
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       2       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.11  1       3       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       2       Unclassified anomaly        benign
+high     192.168.0.21 -> 192.168.0.11  2       3       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  1       4       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.11  2       2       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       2       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       2       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.11  1       3       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  1       3       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.11  1       3       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  2       9       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.11  1       4       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+high     192.168.0.21 -> 192.168.0.12  3       4       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.11  1       3       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       2       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       1       Unclassified anomaly        benign
+high     192.168.0.21 -> 192.168.0.11  2       3       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.12  1       3       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       1       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       2       Unclassified anomaly        benign
+medium   192.168.0.21 -> 192.168.0.11  1       3       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.12  1       2       Unclassified anomaly        benign
+low      192.168.0.21 -> 192.168.0.11  1       1       Unclassified anomaly        benign
+high     192.168.0.21 -> 192.168.0.11  2       2       Unclassified anomaly        benign

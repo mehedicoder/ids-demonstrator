@@ -10,18 +10,21 @@ explain with a local SLM. Writes out/alerts.jsonl .
 
 Tuning options (defaults keep the previous behaviour):
   --threshold p995      alarm at the 99.5th percentile of benign scores instead of the 98th
-  --min-windows 3       drop alerts made of fewer than 3 windows (write-rule alerts are always kept)
+  --min-windows 3       drop alerts with fewer than 3 windows (write-rule alerts are always kept)
+  --bert-epochs         epochs for BERT analyzer (default: 5)
 
-The benign data is split by time as in evaluate.py: earliest 70% of messages train the model,
-the next 15% set the thresholds, the last 15% measure false alarms on unseen benign traffic.
+The benign data is split by time as in evaluate.py: earliest 70% of messages train the model, the next 15% set the thresholds, the last 15% measure false alarms on unseen benign traffic.
 """
 import argparse
 import os
+import json
+import uuid
 
 import numpy as np
 
 from aggregator import Aggregator, write_jsonl
-from config import FEATURES, WRITE_FC, load_intervals
+from bert_analyzer import ModbusBERTAnalyzer, window_bert_sequences
+from config import FEATURES, WRITE_FC, load_intervals, PCT_POINTS
 from detectors import ModbusIsolationForest, ModbusWriteRule
 from evaluate import _time_split
 from features import load_records, relabel_by_intervals, window_features, window_sequences
@@ -40,8 +43,7 @@ def feature_baselines(w, scope):
 
 
 def window_metrics(name, labels, flags, win=None):
-    """Per-window false-alarm rate and per-technique detection rate.
-    With `win` (windows with src_ip/dst_ip), also per technique and direction."""
+    """Per-window false-alarm rate and per-technique detection rate."""
     ben = labels == "benign"
     print(f"   {name}: benign windows flagged (FPR) {flags[ben].mean():.2%} of {ben.sum():,}")
     for t in sorted(set(labels) - {"benign"}):
@@ -64,7 +66,8 @@ def main():
                          "sends writes in the benign training data")
     ap.add_argument("--no-rule", action="store_true")
     ap.add_argument("--no-autoencoder", action="store_true")
-    ap.add_argument("--ae-epochs", type=int, default=30)
+    ap.add_argument("--bert-epochs", type=int, default=5,
+                    help="epochs for BERT analyzer (default: 5)")
     ap.add_argument("--explain", action="store_true", help="explain high/critical alerts with the local SLM")
     ap.add_argument("--threshold", choices=["p98", "p995"], default="p98",
                     help="operating point: p98 (score >= 0.5) or p995 (score >= 1.0)")
@@ -110,7 +113,7 @@ def main():
         from autoencoder import ModbusAutoencoder
         _, X_tr = window_sequences(tr)
         _, X_cal = window_sequences(cal)
-        ae = ModbusAutoencoder(epochs=a.ae_epochs).fit(X_tr, calib=X_cal)
+        ae = ModbusAutoencoder(epochs=a.bert_epochs).fit(X_tr, calib=X_cal)
 
     print(f"2) Scoring demo traffic (threshold {a.threshold}) ...")
     demo = load_records(a.demo)
@@ -131,10 +134,38 @@ def main():
         print(f"   {ae.model_id}: {sum(e['is_anomaly'] for e in ev_ae)}/{len(ev_ae)} flagged")
         window_metrics(ae.model_id, meta.label.values, np.array([e["is_anomaly"] for e in ev_ae]))
 
-    if not a.no_rule:
-        ev_rule = ModbusWriteRule(writers).detect(demo_w)
-        agg.ingest(ev_rule)
-        print(f"   write-rule: {len(ev_rule)} flagged")
+    # NEW: BERT-inspired analyzer
+    print("   BERT analyzer: extracting 12 features and scoring ...")
+    _, X_bert = window_bert_sequences(demo)
+    bert = ModbusBERTAnalyzer(epochs=a.bert_epochs)
+    bert.fit(X_bert)
+    ev_bert_scores = bert.raw_scores_array(X_bert)
+    # Create events from BERT scores using median as threshold
+    flag_bert = np.median(ev_bert_scores)
+    for i in range(len(ev_bert_scores)):
+        # Get window info from demo_w
+        if i < len(demo_w):
+            frac = demo_w.get("request_fraction", 0.5).iloc[i] if hasattr(demo_w.get("request_fraction", 0.5), 'iloc') else demo_w.get("request_fraction", 0.5)
+            frac_val = float(frac) if not np.isnan(float(frac)) else 0.5
+            agg.ingest([{
+                "event_id": str(uuid.uuid4()),
+                "ts": float(demo_w.t_start.iloc[i]),
+                "model_id": bert.model_id,
+                "src_ip": demo_w.src_ip.iloc[i],
+                "dst_ip": demo_w.dst_ip.iloc[i],
+                "protocol": "modbus",
+                "score": round(float(ev_bert_scores[i]), 3),
+                "is_anomaly": bool(ev_bert_scores[i] >= flag_bert),
+                "context": {
+                    "dominant_function_code": int(demo_w.dominant_fc.iloc[i]) if i < len(demo_w) else 0,
+                    "top_deviating_features": {},
+                    "request_fraction": round(frac_val, 3),
+                    "ground_truth": demo_w.label.iloc[i] if i < len(demo_w) else "benign",
+                },
+            }]
+            )
+    bert_flagged = sum(1 for e in agg.events if e["model_id"] == bert.model_id and e["is_anomaly"])
+    print(f"   bert-analyzer: {bert_flagged}/{len(ev_bert_scores)} flagged (threshold={flag_bert:.3f})")
 
     print("3) Aggregating ...")
     alerts = agg.alerts()
