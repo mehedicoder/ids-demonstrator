@@ -13,9 +13,9 @@ import torch
 import torch.nn as nn
 
 from config import PCT_POINTS, calibrate
-from features import SEQ_FEATURE_NAMES, window_sequences
+from features import SEQ_FEATURES, window_sequences
 
-F = len(SEQ_FEATURE_NAMES)
+F = len(SEQ_FEATURES)
 
 
 class _CNNBiLSTMAE(nn.Module):
