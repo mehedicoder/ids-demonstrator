@@ -2,9 +2,10 @@
 and attaches a MITRE ATT&CK for ICS hint.
 
 Alert schema:
-    {alert_id, first_seen, last_seen, src_ip, dst_ip, protocol, severity, fused_score,
-     n_events, models, mitre_hint, evidence, ground_truth, explanation}
+{alert_id, first_seen, last_seen, src_ip, dst_ip, protocol, severity, fused_score,
+ n_events, models, mitre_hint, evidence, ground_truth, explanation}
 """
+
 import json
 import uuid
 from collections import Counter, defaultdict
@@ -35,10 +36,13 @@ class Aggregator:
 
     def alerts(self):
         # group both directions of a conversation (request and response streams) together
-        by_pair = defaultdict(list)
+        by_pair = {}
         for e in sorted(self.events, key=lambda e: e["ts"]):
             a, b = sorted((e["src_ip"], e["dst_ip"]))
-            by_pair[(a, b, e["protocol"])].append(e)
+            key = (a, b, e["protocol"])
+            if key not in by_pair:
+                by_pair[key] = []
+            by_pair[key].append(e)
         out = []
         for (src, dst, proto), evs in by_pair.items():
             group = [evs[0]]
@@ -46,8 +50,8 @@ class Aggregator:
                 if e is not None and e["ts"] - group[-1]["ts"] <= self.gap:
                     group.append(e)
                     continue
-                out.append(self._make_alert(src, dst, proto, group))
-                group = [e] if e is not None else []
+            out.append(self._make_alert(src, dst, proto, group))
+            group = [e] if e is not None else []
         return sorted(out, key=lambda a: a["first_seen"])
 
     @staticmethod
@@ -59,17 +63,16 @@ class Aggregator:
         writers = [e for e in group if "mitre" in e["context"]]
         if writers:
             return writers[0]["src_ip"], writers[0]["dst_ip"]
-        votes = defaultdict(float)
+        votes = {}
         for e in group:
             rf = e["context"].get("request_fraction")
             if rf is not None and rf != 0.5:
                 requester = e["src_ip"] if rf > 0.5 else e["dst_ip"]
-                votes[requester] += abs(rf - 0.5)
+                votes[requester] = votes.get(requester, 0) + abs(rf - 0.5)
         top = max(group, key=lambda e: e["score"])
         if votes:
             requester = max(votes, key=votes.get)
             other = top["dst_ip"] if requester == top["src_ip"] else top["src_ip"]
-            return requester, other
         return top["src_ip"], top["dst_ip"]
 
     def _make_alert(self, src, dst, proto, group):
@@ -85,19 +88,47 @@ class Aggregator:
         fc = lead.get("dominant_function_code")
         # a rule that knows its technique outranks the feature-based guess
         rule_hint = next((e["context"]["mitre"] for e in group if "mitre" in e["context"]), None)
-        truths = Counter(e["context"].get("ground_truth", "unknown") for e in group)
+        # Ensure truths is a Counter (handle edge cases)
+        # Get ground_truth values from all events in the group
+        ground_truths = [e["context"].get("ground_truth", "unknown") for e in group]
+        # Convert to Counter, handling empty case
+        if ground_truths:
+            truths = Counter(ground_truths)
+        else:
+            truths = Counter(["benign"])  # default
         truth = next((t for t, _ in truths.most_common() if t != "benign"), "benign")
         src, dst = self._direction(group)
         writers = [e for e in group if "mitre" in e["context"]]
+        # Find the highest-scoring BERT event in the group for sequence evidence
+        bert_events = [e for e in group if e.get("model_id") == "modbus-packet-bert-v1"]
+        if bert_events:
+            best_bert = max(bert_events, key=lambda e: e["score"])
+            # Extract sequence evidence from the BERT event's context
+            seq_ctx = best_bert.get("context", {})
+            sequence_evidence = {
+                "dominant_function_code": seq_ctx.get("dominant_function_code"),
+                "mean_perplexity": seq_ctx.get("mean_perplexity"),
+                "max_perplexity": seq_ctx.get("max_perplexity"),
+                "unk_fraction": seq_ctx.get("unk_fraction"),
+                "surprising_records": seq_ctx.get("surprising_records", []),
+            }
+        else:
+            sequence_evidence = {}
         evidence = {"function_code": FC_NAMES.get(fc, f"FC{fc}"),
                     **{k: v for k, v in lead.items()
                        if k not in ("ground_truth", "dominant_function_code", "request_fraction")}}
-        if writers:                          # the rule's facts outrank the window statistics
+        if writers:  # the rule's facts outrank the window statistics
             wfc = writers[0]["context"].get("write_function_code", 16)
             evidence["function_code"] = FC_NAMES.get(wfc, f"FC{wfc}")
             evidence["rule"] = {"finding": writers[0]["context"]["rule"],
                                 "writer": writers[0]["src_ip"], "target": writers[0]["dst_ip"],
                                 "write_requests": sum(e["context"]["write_requests"] for e in writers)}
+        evidence["sequence_evidence"] = sequence_evidence
+        confirmed = False
+        has_bert = "modbus-packet-bert-v1" in models
+        has_ae = "modbus-cnn-bilstm-ae-v1" in models
+        if has_bert and has_ae:
+            confirmed = True
         return {
             "alert_id": str(uuid.uuid4()),
             "first_seen": group[0]["ts"], "last_seen": group[-1]["ts"],
@@ -106,6 +137,7 @@ class Aggregator:
             "models": models, "mitre_hint": rule_hint or mitre_hint(lead),
             "evidence": evidence,
             "ground_truth": truth, "explanation": None,
+            "confirmed": confirmed,
         }
 
 

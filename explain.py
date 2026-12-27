@@ -115,6 +115,12 @@ def assess(value, b):
 def _with_normal_ranges(evidence, baselines):
     """Replace each deviating feature value by {value, normal range, assessment}."""
     ev = dict(evidence or {})
+    # Add sequence evidence from BERT if present
+    seq_ev = ev.get("sequence_evidence", {})
+    if seq_ev.get("surprising_records"):
+        lines.append("  BERT surprising records:")
+        for rec in seq_ev["surprising_records"][:3]:
+            lines.append(f"    - {rec.get("description", "?")} (surprise: {rec.get("surprise", 0):.2f} bits)")
     feats = ev.get("top_deviating_features")
     if feats and baselines:
         ev["top_deviating_features"] = {
@@ -137,7 +143,7 @@ ADVICE = re.compile(
     r"|(^|[.!?:]\s+)(review|investigate|check|verify|agree|consult|consider|ensure|confirm|contact|monitor)\b",
     re.I)
 # names that only exist in the data the model was given, never in good prose
-FIELDS = re.compile(r"\b(unknown_hosts|top_deviating_features|normal_p2|normal_p98|normal_median|"
+FIELDS = re.compile(r"\b(unknown_hosts|top_deviating_features|normal_p2|normal_p98|normal_median|sequence_evidence|mean_perplexity|max_perplexity|unk_fraction|surprising_records|ground_truth|"
                     r"normal_range_from|fused_score|n_events|mitre_hint|duration_s)\b")
 IP = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b")
 MAX_WORDS = 90

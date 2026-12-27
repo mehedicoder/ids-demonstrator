@@ -129,6 +129,134 @@ def window_sequences(df):
     return pd.concat(metas, ignore_index=True), np.ascontiguousarray(np.concatenate(seqs))
 
 
+
+    return baselines
+
+# ---------------------------------------------------------------------------
+# Step 1: Bidirectional token windows for Packet BERT
+# ---------------------------------------------------------------------------
+def window_tokens(df, window=None, step=None):
+    import numpy as np
+    import pandas as pd
+    from config import BERT_WINDOW, BERT_STEP
+    from collections import defaultdict
+    if window is None:
+        window = BERT_WINDOW
+    if step is None:
+        step = BERT_STEP
+    g = df.sort_values("ts").reset_index(drop=True)
+    pair_groups = {}
+    for _, row in g.iterrows():
+        pair = tuple(sorted((row["src_ip"], row["dst_ip"])))
+        if pair not in pair_groups:
+            pair_groups[pair] = []
+        pair_groups[pair].append(row)
+    all_windows = []
+    for pair, records in pair_groups.items():
+        records = sorted(records, key=lambda r: r["ts"])
+        n = len(records)
+        if n < 4:
+            continue
+        req_counts = defaultdict(int)
+        for rec in records:
+            if rec["start_addr"] >= 0:
+                req_counts[rec["src_ip"]] += 1
+        client = max(req_counts, key=req_counts.get) if req_counts else records[0]["src_ip"]
+        server = [ip for ip in pair if ip != client][0]
+        gaps = []
+        prev_ts = None
+        for rec in records:
+            ts = rec["ts"]
+            if prev_ts is None:
+                gaps.append("start")
+            else:
+                gap = ts - prev_ts
+                if gap < 0.001:
+                    gaps.append("<1ms")
+                elif gap < 0.01:
+                    gaps.append("1-10ms")
+                elif gap < 0.1:
+                    gaps.append("10-100ms")
+                elif gap < 1.0:
+                    gaps.append("0.1-1s")
+                else:
+                    gaps.append(">=1s")
+            prev_ts = ts
+        n_windows = (n - window) // step + 1 if n >= window else 1
+        n_windows = max(1, n_windows)
+        for w in range(n_windows):
+            start_idx = w * step
+            end_idx = min(start_idx + window, n)
+            window_records = records[start_idx:end_idx]
+            if len(window_records) < window:
+                pad_count = window - len(window_records)
+                last_rec = window_records[-1]
+                window_records = window_records + [last_rec] * pad_count
+            win_ts = [r["ts"] for r in window_records]
+            win_func = [r["func_code"] for r in window_records]
+            win_addr = [r["start_addr"] for r in window_records]
+            win_qty = [r["quantity"] for r in window_records]
+            win_exc = [r["exception"] for r in window_records]
+            win_gaps = gaps[start_idx:end_idx] if start_idx < len(gaps) else ["start"] * len(window_records)
+            win_req_counts = defaultdict(int)
+            for rec in window_records:
+                if rec["start_addr"] >= 0:
+                    win_req_counts[rec["src_ip"]] += 1
+            win_client = max(win_req_counts, key=win_req_counts.get) if win_req_counts else window_records[0]["src_ip"]
+            win_server = [ip for ip in pair if ip != win_client][0]
+            fc_counts = defaultdict(int)
+            for rec in window_records:
+                fc_counts[rec["func_code"]] += 1
+            dominant_fc = max(fc_counts, key=fc_counts.get)
+            labels = [r["label"] for r in window_records]
+            bad = sorted(set(labels) - {"benign"})
+            if not bad:
+                window_label = "benign"
+            else:
+                counts = {v: (np.array(labels) == v).sum() for v in bad}
+                m = max(bad, key=lambda v: counts[v])
+                window_label = m
+            tokens = []
+            for i, rec in enumerate(window_records):
+                if rec["start_addr"] >= 0:
+                    kind = "REQ"
+                else:
+                    kind = "RSP"
+                fc_str = str(rec["func_code"])
+                if rec["start_addr"] >= 0:
+                    addr_str = str(int(rec["start_addr"]))
+                else:
+                    addr_str = "-"
+                qty = rec["quantity"]
+                if qty == 0:
+                    qty_bucket = "0"
+                elif qty <= 1:
+                    qty_bucket = "1"
+                elif qty <= 4:
+                    qty_bucket = "2-4"
+                elif qty <= 16:
+                    qty_bucket = "5-16"
+                elif qty <= 64:
+                    qty_bucket = "17-64"
+                else:
+                    qty_bucket = "65+"
+                exc_str = "EXC" if rec["exception"] == 1 else "OK"
+                gap = win_gaps[i] if i < len(win_gaps) else "start"
+                sender = rec["src_ip"] if rec["start_addr"] >= 0 else rec["dst_ip"]
+                segment = "0" if sender == win_client else "1"
+                token = f"{kind}|{fc_str}|{addr_str}|{qty_bucket}|{exc_str}|{gap}"
+                tokens.append(token)
+            meta = {
+                "t_start": win_ts[0],
+                "t_end": win_ts[-1],
+                "client": win_client,
+                "server": win_server,
+                "dominant_fc": dominant_fc,
+                "label": window_label,
+            }
+            all_windows.append((tokens, meta))
+    return all_windows
+
 def relabel_by_intervals(df, intervals):
     """Overwrite df.label from attack-log time windows (uniform labelling across methods)."""
     from config import label_for_ts

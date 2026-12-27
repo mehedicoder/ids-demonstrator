@@ -2,9 +2,7 @@
 traffic, then replay a labeled capture through them, after that aggregate into alerts, finally
 explain with a local SLM. Writes out/alerts.jsonl .
 
-  python run_demo.py                                  # synthetic data (generate_data.py)
-  python run_demo.py --train data/benign.csv --demo data/attack.csv   # your own captures, default settings
-  python run_demo.py --explain          # + local Ollama explanations
+  python run_demo.py                                  # synthetic data (generate_data.p  python run_demo.py --explain          # + local Ollama explanations
   python run_demo.py --no-autoencoder   # Isolation Forest + write rule (no autoencoder)
   python run_demo.py --allowed-writers "192.168.0.22,192.168.0.23"   # set the writers by hand
 

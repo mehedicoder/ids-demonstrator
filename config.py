@@ -4,8 +4,10 @@ import pandas as pd
 
 # --- windowing ---
 WINDOW = 10          # transactions per window
+WINDOW = 10          # transactions per window
+BERT_WINDOW = 32     # transactions per BERT window
 STEP = 5             # window stride
-
+BERT_STEP = 16       # BERT window stride\n
 # --- Modbus function codes ---
 READ_FC = {1, 2, 3, 4}
 WRITE_FC = {5, 6, 15, 16}
