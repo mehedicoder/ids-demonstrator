@@ -1,27 +1,31 @@
-# 13 — `evaluate.py`
+# 13 - `evaluate.py`
 
-Create `evaluate.py` to evaluate three detection methods and the write rule using consistent labels and data splits.
+Create `evaluate.py` to evaluate Method 1, Method 2, the rules and the final alerts. It also
+holds the functions shared with `run_demo.py`: `time_split, train_iforest, train_autoencoder,
+rule_events, normal_rate, keep`.
 
-## Data and evaluation setup
+## Setup
+- Split benign data by time: 70% trains, 15% calibrates, 15% measures false alarms. Train and
+  calibrate with `TRAIN_STEP`, score with `STEP`.
+- Split benign windows of the attack capture using the attack log: `clean` (outside every
+  attack) and `collateral` (normal hosts during an attack, often really disturbed).
+- Warn about log rows outside the capture.
 
-- For each method, train on a benign partition, calibrate thresholds on a separate benign partition, and measure false-positive rate (FPR) on a third benign partition. Use the time-based 70/15/15 split implemented by `_time_split`.
-- Methods 1 and 2 use transaction CSVs and windows from `features.py`.
-- Method 3 uses PCAPs and sessions.
-- Select methods with `--methods`.
-- Skip Method 3 if the required PCAPs or attack log are unavailable.
+## Window report, at p98 and p99.5, one column per method
+- Detection per technique, also per sender, with the number of windows
+- False alarms: held-out benign, clean part, and collateral on its own line
+- Precision, recall, F1 (without collateral windows) and macro recall. Note that the first
+  three are dominated by DoS windows.
+- With both methods: "either" and "both" combinations
+- List attack-log rows without any Modbus transaction. Scans and failed replays are invisible
+  to every method here; do not count them as misses or as detections.
 
-## Metrics and reports
+## Alert report
+Alerts per severity, false alarms per hour, and for each attack-log row the number of
+high/critical alerts and their technique hints.
 
-Report results at both the 98th and 99.5th percentile operating points, with methods as columns. Include:
+## Options
+`--benign-csv, --attack-csv, --attack-log, --methods iforest,autoencoder, --ae-epochs`, and
+`--ae-seeds 0,10,20` for one Method 2 column per seed.
 
-- Per-attack true-positive rate (TPR) by MITRE technique, with a separate row for each attack category. Keep `port-scan` and `ip-scan` separate even though both map to `T0846`. Include the number of windows in each row.
-- Results under both labeling schemes:
-  1. Attack-log time windows.
-  2. Windows containing attack records, based on the CSV’s per-row labels.
-- Show `-` when a category has no windows. Scans and failed replays produce no Modbus rows, so mark them unreachable for Methods 1–2 rather than reporting a detection rate.
-- Benign FPR on the held-out benign slice, reported separately from benign periods in the attack capture.
-- Precision, recall, and F1, plus macro-averaged recall (the mean of per-attack TPRs). Note that pooled F1 is weighted toward denial-of-service attacks.
-- A comparison of methods at equal false-alarm rates.
-- Results for Method 2 across multiple seeds.
-
-Optionally evaluate performance at the alert level using `aggregator.py`, including alerts per hour, the share of alerts on benign traffic, and the number of attacks that receive at least one high- or critical-severity alert with the correct technique hint.
+State that a capture used during development gives optimistic results.

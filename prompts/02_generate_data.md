@@ -1,16 +1,28 @@
-# 02 — `generate_data.py`
+# 02 - `generate_data.py`
 
-Create `generate_data.py` to generate deterministic, **tabular synthetic Modbus/TCP transaction logs** for testing the analysis pipeline until real captures are available. Do not create or transmit network traffic, interact with PLCs, or generate PCAP files.
+Create `generate_data.py` to write synthetic Modbus/TCP transaction logs for testing the
+pipeline without captures. Tables only: no network traffic, no PLC access, no PCAP files.
 
-Write:
-- `data/benign.csv` with benign transactions only (default 12,000 rows, `--benign`).
-- `data/attack.csv` with benign transactions plus clearly labelled, synthetic anomaly bursts, each separated by benign periods.
+## Output (default folder `data/synthetic`, so real CSVs in `data/` are never overwritten)
+- `benign.csv`: benign rows only (default 12,000, `--benign`)
+- `attack.csv`: benign rows with labelled anomaly bursts, separated by benign periods
 
-Use the project's transaction schema (`ts, src_ip, dst_ip, func_code, start_addr, quantity, latency_ms, exception, label`). Model one HMI (`192.168.0.21`) polling two simulated PLCs (`192.168.0.11`, `192.168.0.12`) approximately every 500 ms, mostly with reads (FC3/FC4) and occasional single-register writes (FC6). Represent attack periods only as abstract, labelled rows from a separate host (`192.168.0.42`); do not include executable commands or operational instructions. Use these MITRE technique IDs as labels: T0846, T0814, T0855, T0831.
+Columns: `ts, src_ip, dst_ip, func_code, start_addr, quantity, latency_ms, exception, label`.
+Options: `--out-dir`, `--benign`, `--seed` (default 0). Same seed, same files.
 
-Accept `--seed` (default 0) and `--out-dir` (default `data`) so output is reproducible.
+## Benign traffic
+HMI `192.168.0.21` polls PLCs `192.168.0.11` and `.12` about every 500 ms: FC3 and FC4 reads,
+about 5% FC6 writes, latency around 4 ms.
 
-Document clearly, in the module docstring and in the printed output, how this synthetic data differs from real ICSSIM captures, so defaults tuned on one are not silently used on the other:
-- The data is synthetic and contains no PCAP; Method 3 requires real captures.
-- It has one row per transaction, with latency on the request row. Real captures produce a request row and a separate response row (see `03_icssim_to_csv.md`).
-- The only legitimate writer is `192.168.0.21` (FC6). In the ICSSIM captures, the writers are `192.168.0.22` and `192.168.0.23` (FC16), so `--allowed-writers` must be set accordingly in `run_demo.py`.
+## Cluster of Anomaly (host `192.168.0.42`)
+| Label | Rows |
+|---|---|
+| T0846 | 100 reads steping through register addresses, errors above 200 |
+| T0814 | 300 reads a few ms apart, quantity 125, latency around 25 ms |
+| T0855 | 20 FC16 rows, seconds apart |
+| T0831 | 30 normal-looking reads, faster than the HMI |
+
+## Notes
+- Print the `run_demo.py` command that uses the generated files.
+- This data is much easier than real traffic. Do not tune on it or quote results from it.
+- The writer here is `.21` (FC6); in the ICSSIM captures it is `.22` and `.23` (FC16).

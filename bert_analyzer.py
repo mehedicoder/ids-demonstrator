@@ -4,6 +4,11 @@ Uses a lightweight transformer-based approach to analyze packet sequences
 and produce anomaly scores per window. Designed to integrate with the existing
 IDS Demonstrator pipeline.
 
+EXPERIMENTAL, off by default (run_demo.py --bert). It is trained to output 0 for every benign
+window and never sees anything else, so nothing makes it output more for an attack: its
+scores carry little information. Do not rely on it. A usable Method 3 needs a real one-class
+objective, e.g. predicting masked transactions.
+
 The approach:
 - Parse Modbus TCP transactions into feature sequences
 - Use a simplified BERT-like encoder to capture temporal patterns
@@ -12,7 +17,6 @@ The approach:
 import numpy as np
 import torch
 import torch.nn as nn
-from torch.utils.data import DataLoader, TensorDataset
 from config import WINDOW, STEP
 from numpy.lib.stride_tricks import sliding_window_view
 
@@ -49,35 +53,6 @@ def _win(a):
     return sliding_window_view(a, WINDOW)[::STEP]
 
 
-def _connection_stats(g):
-    """Compute connection stats broadcast to every window."""
-    t = g.ts.values
-    c1 = np.quantile(t, 0.70)
-    train = g[t < c1]
-    last5 = g[g.ts >= g.ts.max() - 5.0]
-    req_rate = float(len(last5))
-    last_codes = g.func_code.values[-50:] if len(g) >= 50 else g.func_code.values
-    n_read = int(sum(1 for c in last_codes if c in [1, 2, 3, 4]))
-    read_frac = float(n_read) / max(len(last_codes), 1)
-    codes_last = g.func_code.values[-50:] if len(g) >= 50 else g.func_code.values
-    pair_counts = {}
-    for i in range(len(codes_last) - 1):
-        p = (int(codes_last[i]), int(codes_last[i + 1]))
-        pair_counts[p] = pair_counts.get(p, 0) + 1
-    total = sum(pair_counts.values())
-    if total == 0:
-        entropy = 0.0
-    else:
-        entropy = float(-sum((c / total) * np.log2(c / total) for c in pair_counts.values()))
-    ctx_warmup = 1.0 if len(g) < 50 else 0.0
-    return {
-        "request_rate": req_rate,
-        "read_frac": read_frac,
-        "fc_entropy": entropy,
-        "ctx_warmup": ctx_warmup,
-    }
-
-
 BERT_FEATURE_NAMES = [
     "is_read",         # 1
     "is_write",        # 2
@@ -94,7 +69,7 @@ BERT_FEATURE_NAMES = [
 ]
 
 
-def extract_bert_features(g, stats, window_idx=0):
+def extract_bert_features(g):
     """Extract the 12 BERT-inspired features for one window of a connection."""
     fc = g.func_code.values
     addr = g.start_addr.values.astype(float)
@@ -106,7 +81,7 @@ def extract_bert_features(g, stats, window_idx=0):
     # Features 1-8
     is_read = 1.0 if np.any(np.isin(fc, [1, 2, 3, 4])) else 0.0
     is_write = 1.0 if np.any(np.isin(fc, [5, 6, 15, 16])) else 0.0
-    first_addr = float(addr[window_idx]) if len(addr) > window_idx else -1.0
+    first_addr = float(addr[0])
     is_response = 1.0 if first_addr < 0 else 0.0
 
     qty_mean = float(np.mean(qty_vals)) if len(qty_vals) > 0 else 0.0
@@ -174,7 +149,6 @@ def window_bert_sequences(df):
 
     for src, dst, g in _pair_streams(df):
         g = g.sort_values("ts")
-        stats = _connection_stats(g)
 
         tw = _win(g.ts.values)          # (n_windows, WINDOW)
         n_w = tw.shape[0]
@@ -183,7 +157,7 @@ def window_bert_sequences(df):
         X_conn = np.zeros((n_w, 12), dtype=np.float32)
 
         for w in range(n_w):
-            X_conn[w] = extract_bert_features(g, stats, w)
+            X_conn[w] = extract_bert_features(g.iloc[w * STEP:w * STEP + WINDOW])
 
         # Meta DataFrame
         fw = _win(g.func_code.values)
@@ -257,29 +231,17 @@ class ModbusBERTAnalyzer:
         self.p995 = 0.0
         self.recon_mse_history = []
 
+    @torch.no_grad()
     def _prepare_sequences(self, X_windows):
-        """Compute anomaly scores for window sequences.
-
-        Process one window at a time: input shape (1, F) -> unsqueeze -> (1, F, 1) for Conv1d.
-        """
+        """Anomaly score per window; same forward pass as in fit()."""
         self.model.eval()
-        scores = []
-        with torch.no_grad():
-            for i in range(len(X_windows)):
-                # Each window: shape (F,) -> add batch and length dims -> (1, F, 1)
-                batch = torch.tensor(X_windows[i:i+1], dtype=torch.float32).to(self.device)
-                batch = batch.unsqueeze(2)  # (1, F, 1) - batch=1, features=F, length=1
-                x = self.model.conv1d(batch)  # (1, d_model, 1) after pool with kernel=3, pad=1
-                # MaxPool1d(2) with input L=1 and padding=1, kernel=3:
-                # output_len = floor((1 + 2*1 - 3)/2) + 1 = floor(0/2) + 1 = 1
-                # So x shape is (1, d_model, 1)
-                x = x.mean(dim=-1)  # (1, d_model) - global average pool over length
-                x = self.model.transformer(x.unsqueeze(1)).squeeze(1)  # (1, d_model)
-                # x is (1, d_model), need to handle transformer output properly
-                # For seq_len=1, transformer output is just the input
-                s = torch.sigmoid(self.model.to_score(x)).squeeze(-1)  # (1,)
-                scores.append(float(s))
-        return np.array(scores, dtype=np.float32)
+        out = []
+        for i in range(0, len(X_windows), 1024):
+            b = torch.tensor(X_windows[i:i + 1024], dtype=torch.float32, device=self.device).unsqueeze(2)
+            x = self.model.conv1d(b).mean(dim=-1)
+            x = self.model.transformer(x.unsqueeze(1)).squeeze(1)
+            out.append(torch.sigmoid(self.model.to_score(x)).squeeze(-1).cpu().numpy())
+        return np.concatenate(out) if out else np.zeros(0, np.float32)
 
     def fit(self, X_cal, calib=None):
         """Train on benign data.
@@ -309,6 +271,7 @@ class ModbusBERTAnalyzer:
                 x = self.model.transformer(x.unsqueeze(1)).squeeze(1)  # (32, d_model)
                 scores = self.model.to_score(x)  # (32, 1)
                 loss = criterion_mse(scores.squeeze(-1), targets)
+                optimizer.zero_grad()
                 loss.backward()
                 optimizer.step()
                 total_loss += loss.item()

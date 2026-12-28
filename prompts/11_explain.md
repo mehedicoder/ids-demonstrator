@@ -1,73 +1,38 @@
-# 11 — `explain.py` (M5 explanation layer)
+# 11 - `explain.py`
 
-Create `explain.py` to turn an aggregated, MITRE-mapped incident into a plain-language explanation for operators. Keep processing on-premises: use a local Ollama model when reachable, otherwise use a deterministic template.
+Create `explain.py` to explain an alert to a plant operator. The local SLM writes ONLY the
+"What happened" summary. Observed values, false alarm judgment, urgency and steps always come
+from a deterministic template.
 
-## Ollama configuration
+## Model and privacy
+- Ollama, `llama3.2`, `http://localhost:11434/api/generate`, temperature 0.2, 160 tokens;
+  override with `OLLAMA_MODEL` and `OLLAMA_URL`.
+- Asset roles: `.11` PLC-1, `.12` PLC-2, `.21` HMI-1, `.22` and `.23` operator HMIs; override
+  with `ASSETS_JSON`. Any other host is an "unknown host".
+- Local endpoint: real IPs. Remote endpoint: replace every IP with a pseudonym.
+- Never ever send `ground_truth`.
 
-- Default model: `llama3.2`
-- Default endpoint: `http://localhost:11434/api/generate`
-- Allow overrides through `OLLAMA_MODEL` and `OLLAMA_URL`.
-- Use request options `temperature=0.2` and `num_predict=300`.
+## Measurements
+- Code, not the model, compares values with the benign range (2nd to 98th percentile):
+  above, below or within normal. Leave values within normal out of the text.
+- Use names with units, e.g. `response time (ms)`, `request rate (requests/s)`.
+- Python compares each value with benign traffic; the language model must not do this itself.
+  Below the 2nd percentile = `below normal`, above the 98th = `above normal`, otherwise
+  `within normal`.
+- List only values that are above or below normal under "Observed values".
+- Show readable names with units instead of field names, e.g. `response time (ms)` instead of
+  `latency_mean`, so that nobody has to guess the unit.
 
-## Asset inventory and privacy
+## Reject the summary and use the template if it
+- says faster or slower and the measurements do not support it, or there are none
+- gives a response time in seconds
+- gives advice, uses a data field name, names a host not in the alert, or exceeds 90 words
 
-Maintain an IP-to-role asset inventory with these ICSSIM defaults:
+## Template
+Technique name and steps per MITRE ID. "Unlikely a false alarm" if a rule fired, naming the
+finding; "cannot tell" without evidence. Never advise blocking or isolating a known host.
 
-- `.11` → PLC-1
-- `.12` → PLC-2
-- `.21` → HMI-1 (monitoring)
-- `.22` and `.23` → operator HMIs that write setpoints
-
-Load inventory overrides from the JSON file named by `ASSETS_JSON`. For hosts absent from the inventory, use the role `"unknown host (not in asset inventory)"`. Do not list the attacker.
-
-- For a local endpoint (`localhost`, `127.0.0.1`, or `::1`), send real IPs with their roles.
-- For any nonlocal endpoint, replace every IP in the payload—including IPs nested in evidence—with consistent pseudonyms such as `PLC-2` and `unknown-host-1`.
-- Never send `ground_truth`.
-
-## Payload
-
-Include:
-
-- Source and target (`ip`, `role`)
-- `severity`, `fused_score`, `n_events`, `models`, `mitre_hint`, `protocol`, and `duration`
-- The incident evidence
-
-For every deviating feature value, include its benign normal range from `baselines` in this form:
-
-`{value, normal_median, normal_p98}`
-
-## Explanation requirements
-
-Use only facts present in the alert and baselines. Never invent hosts, techniques, or values; explicitly state when the available facts are insufficient.
-
-Limit explanations to 120 words and four sections:
-
-1. What happened — identify hosts by IP and role.
-2. Is it likely a false alarm? — compare each value with its normal range. Severity alone is not evidence.
-3. Urgency.
-4. What to do now — no more than three steps.
-
-Never advise disconnecting, isolating, shutting down, or rebooting a PLC or HMI. Any controller changes must be agreed with the control-room operator. Blocking an unknown host at the switch or firewall is permitted.
-
-## Template fallback
-
-Use a deterministic template when Ollama is unavailable. It is also the reference for checking SLM faithfulness:
-
-- Provide a technique name and up to four response steps for each technique.
-- Name hosts with their roles.
-- When baselines are available, describe each value as above, below, or near its normal range.
-- Include false-alarm assessment, urgency, and response steps.
-
-## Public API
-
-Implement:
-
-`build_explanation(alert, use_llm=False, model=None, url=None, timeout=60, baselines=None, assets=None)`
-
-Return:
-
-`{text, technique, source, latency_s, local}`
-
-Use `"llm"` or `"template"` for `source`.
-
-Also implement `explain(alert, **kw)` as a wrapper that returns only the explanation text.
+## API
+`build_explanation(alert, use_llm=False, model=None, url=None, timeout=60, baselines=None,
+assets=None)` returns `{text, technique, source ("slm"|"template"), latency_s, local,
+slm_rejected}`. `explain(alert, **kw)` returns only the text.

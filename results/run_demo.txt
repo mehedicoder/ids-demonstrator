@@ -1,0 +1,229 @@
+1) Training on benign traffic ...
+   225,741 training windows, 9,669 held-out benign windows
+   modbus-iforest-v2: held-out benign flagged 1.04% at p98, 0.28% at p995
+    AE net 1/3 epoch 10  recon_mse 0.01741
+    AE net 1/3 epoch 20  recon_mse 0.01363
+    AE net 1/3 epoch 30  recon_mse 0.01033
+    AE net 2/3 epoch 10  recon_mse 0.01946
+    AE net 2/3 epoch 20  recon_mse 0.01461
+    AE net 2/3 epoch 30  recon_mse 0.01308
+    AE net 3/3 epoch 10  recon_mse 0.01605
+    AE net 3/3 epoch 20  recon_mse 0.01498
+    AE net 3/3 epoch 30  recon_mse 0.01022
+   modbus-cnn-bilstm-ae-v2: held-out benign flagged 0.93% at p98, 0.27% at p995
+   allowed writers (learned from the benign data): 192.168.0.22 (119 writes), 192.168.0.23 (577 writes)
+2) Scoring demo traffic (threshold p995) ...
+   modbus-iforest-v2: 19,022/98,898 windows flagged; benign-labelled 0.36% of 79,598
+      T0814  192.168.0.42 -> 192.168.0.11     100.0% of 18,403
+      T0830  192.168.0.11 -> 192.168.0.12     100.0% of 14
+      T0830  192.168.0.12 -> 192.168.0.11     100.0% of 12
+      T0830  192.168.0.21 -> 192.168.0.11     100.0% of 12
+      T0830  192.168.0.21 -> 192.168.0.12     100.0% of 8
+      T0830  192.168.0.22 -> 192.168.0.12     100.0% of 3
+      T0830  192.168.0.23 -> 192.168.0.11     100.0% of 3
+      T0830  192.168.0.23 -> 192.168.0.12     100.0% of 2
+      T0831  192.168.0.21 -> 192.168.0.11     100.0% of 195
+      T0831  192.168.0.42 -> 192.168.0.11       1.2% of 575
+      T0855  192.168.0.42 -> 192.168.0.11     100.0% of 50
+      T0855  192.168.0.42 -> 192.168.0.12     100.0% of 23
+   modbus-cnn-bilstm-ae-v2: 19,818/98,898 windows flagged; benign-labelled 0.83% of 79,598
+      T0814  192.168.0.42 -> 192.168.0.11     100.0% of 18,403
+      T0830  192.168.0.11 -> 192.168.0.12     100.0% of 14
+      T0830  192.168.0.12 -> 192.168.0.11     100.0% of 12
+      T0830  192.168.0.21 -> 192.168.0.11     100.0% of 12
+      T0830  192.168.0.21 -> 192.168.0.12     100.0% of 8
+      T0830  192.168.0.22 -> 192.168.0.12     100.0% of 3
+      T0830  192.168.0.23 -> 192.168.0.11     100.0% of 3
+      T0830  192.168.0.23 -> 192.168.0.12     100.0% of 2
+      T0831  192.168.0.21 -> 192.168.0.11     100.0% of 195
+      T0831  192.168.0.42 -> 192.168.0.11      74.6% of 575
+      T0855  192.168.0.42 -> 192.168.0.11     100.0% of 50
+      T0855  192.168.0.42 -> 192.168.0.12     100.0% of 23
+   modbus-connection-allowlist-rule: 164 time slots flagged
+   modbus-write-allowlist-rule: 113 time slots flagged
+3) Aggregating ...
+   72 alerts shown of 352 incidents (--min-windows 3)
+   8 on attack-labelled traffic, 64 on benign-labelled traffic
+   explaining 8 high/critical alerts ...
+   8/8 explained: summary by the SLM for 0, by the template for 8
+
+72 alerts -> out/alerts.jsonl
+
+sev      src -> dst                    models  windows  hint                                             truth
+low      192.168.0.11 -> 192.168.0.12  1       4        Unclassified anomaly                             benign
+low      192.168.0.11 -> 192.168.0.12  1       3        Unclassified anomaly                             benign
+medium   192.168.0.11 -> 192.168.0.12  2       6        Unclassified anomaly                             benign
+low      192.168.0.21 -> 192.168.0.11  2       3        Unclassified anomaly                             benign
+low      192.168.0.21 -> 192.168.0.11  2       3        Unclassified anomaly                             benign
+low      192.168.0.21 -> 192.168.0.12  2       4        Unclassified anomaly                             benign
+low      192.168.0.11 -> 192.168.0.12  2       3        Unclassified anomaly                             benign
+medium   192.168.0.21 -> 192.168.0.11  2       8        Unclassified anomaly                             benign
+low      192.168.0.21 -> 192.168.0.12  2       4        Unclassified anomaly                             benign
+critical 192.168.0.21 -> 192.168.0.11  2       13       T0830 Adversary-in-the-Middle                    T0830
+    What happened: unusual Modbus traffic from 192.168.0.21 (HMI-1 (monitoring)) to 192.168.0.11 (PLC-1), Read Holding Registers, consistent with T0830 Adversary-in-the-Middle. Seen by 2 detector(s) over 31.2 s.
+    Observed values:
+       times each request was on the wire = 2.0 (above normal; median 1.0, 98th pct 1.0)
+       response time (ms) = 320.881 (above normal; median 0.15, 98th pct 0.429)
+       request rate (requests/s) = 2.218 (below normal; median 19.979, 98th pct 20.131)
+       (normal range from this connection's training traffic)
+    False alarm: unlikely.
+    Urgency: immediate.
+    What to do now:
+       1. Check the ARP tables of the PLC and HMI for duplicated MACs.
+       2. Confirm no unexpected host is relaying traffic.
+       3. Move the affected segment to static ARP if supported.
+       4. Preserve the capture for investigation. 
+
+critical 192.168.0.21 -> 192.168.0.12  2       8        T0830 Adversary-in-the-Middle                    T0830
+    What happened: unusual Modbus traffic from 192.168.0.21 (HMI-1 (monitoring)) to 192.168.0.12 (PLC-2), Read Holding Registers, consistent with T0830 Adversary-in-the-Middle. Seen by 2 detector(s) over 30.3 s.
+    Observed values:
+       times each request was on the wire = 2.0 (above normal; median 1.0, 98th pct 1.0)
+       response time (ms) = 325.539 (above normal; median 0.166, 98th pct 0.466)
+       request rate (requests/s) = 1.244 (below normal; median 10.007, 98th pct 20.03)
+       (normal range from this connection's training traffic)
+    False alarm: unlikely.
+    Urgency: immediate.
+    What to do now:
+       1. Check the ARP tables of the PLC and HMI for duplicated MACs.
+       2. Confirm no unexpected host is relaying traffic.
+       3. Move the affected segment to static ARP if supported.
+       4. Preserve the capture for investigation. 
+
+critical 192.168.0.12 -> 192.168.0.11  2       26       T0830 Adversary-in-the-Middle                    T0830
+    What happened: unusual Modbus traffic from 192.168.0.12 (PLC-2) to 192.168.0.11 (PLC-1), Read Holding Registers, consistent with T0830 Adversary-in-the-Middle. Seen by 2 detector(s) over 32.4 s.
+    Observed values:
+       times each request was on the wire = 2.0 (above normal; median 1.0, 98th pct 1.0)
+       response time (ms) = 316.758 (above normal; median 0.255, 98th pct 0.564)
+       request rate (requests/s) = 2.847 (below normal; median 5.555, 98th pct 5.685)
+       (normal range from this connection's training traffic)
+    False alarm: unlikely.
+    Urgency: immediate.
+    What to do now:
+       1. Check the ARP tables of the PLC and HMI for duplicated MACs.
+       2. Confirm no unexpected host is relaying traffic.
+       3. Move the affected segment to static ARP if supported.
+       4. Preserve the capture for investigation. 
+
+medium   192.168.0.21 -> 192.168.0.11  2       7        Unclassified anomaly                             benign
+low      192.168.0.21 -> 192.168.0.12  1       3        Unclassified anomaly                             benign
+medium   192.168.0.21 -> 192.168.0.11  2       6        Unclassified anomaly                             benign
+low      192.168.0.21 -> 192.168.0.12  2       3        Unclassified anomaly                             benign
+low      192.168.0.12 -> 192.168.0.11  2       4        Unclassified anomaly                             benign
+low      192.168.0.21 -> 192.168.0.11  2       4        Unclassified anomaly                             benign
+medium   192.168.0.11 -> 192.168.0.12  2       34       Unclassified anomaly                             benign
+critical 192.168.0.42 -> 192.168.0.11  3       18402    T0814 Denial of Service                          T0814
+    What happened: unusual Modbus traffic from 192.168.0.42 (unknown host, not in the asset inventory) to 192.168.0.11 (PLC-1), Read Holding Registers, consistent with T0814 Denial of Service. Seen by 3 detector(s) over 66.3 s; connection never seen in benign traffic.
+    Observed values:
+       response time (ms) = 339.594 (above normal; median 0.184, 98th pct 0.487)
+       request rate (requests/s) = 1869.869 (above normal; median 16.616, 98th pct 20.072)
+       (normal range from all connections (this connection was not in the training data))
+    False alarm: unlikely: connection never seen in benign traffic.
+    Urgency: immediate.
+    What to do now:
+       1. Check PLC responsiveness and operator HMI reachability.
+       2. Rate-limit or block the flooding source at the switch/firewall.
+       3. Verify the control process stayed within safe limits.
+       4. Preserve the capture for investigation. 
+
+medium   192.168.0.21 -> 192.168.0.11  2       58       Unclassified anomaly                             benign
+low      192.168.0.21 -> 192.168.0.12  2       4        Unclassified anomaly                             benign
+low      192.168.0.21 -> 192.168.0.12  1       12       Unclassified anomaly                             benign
+medium   192.168.0.21 -> 192.168.0.11  2       5        Unclassified anomaly                             benign
+medium   192.168.0.21 -> 192.168.0.11  2       5        Unclassified anomaly                             benign
+low      192.168.0.21 -> 192.168.0.12  1       3        Unclassified anomaly                             benign
+low      192.168.0.11 -> 192.168.0.12  2       3        Unclassified anomaly                             benign
+medium   192.168.0.12 -> 192.168.0.11  2       5        Unclassified anomaly                             benign
+critical 192.168.0.42 -> 192.168.0.11  4       50       T0855 Unauthorized Command                       T0855
+    What happened: unusual Modbus traffic from 192.168.0.42 (unknown host, not in the asset inventory) to 192.168.0.11 (PLC-1), Write Multiple Registers, consistent with T0855 Unauthorized Command. Seen by 4 detector(s) over 296.2 s; connection never seen in benign traffic; write request from unauthorised host.
+    Observed values:
+       distinct function codes = 2.0 (above normal; median 1.0, 98th pct 1.0)
+       share of writes = 0.5 (above normal; median 0.0, 98th pct 0.0)
+       share of reads = 0.5 (below normal; median 1.0, 98th pct 1.0)
+       (normal range from all connections (this connection was not in the training data))
+    False alarm: unlikely: connection never seen in benign traffic; write request from unauthorised host.
+    Urgency: immediate.
+    What to do now:
+       1. Identify which registers/coils were written and by whom.
+       2. Confirm the writing host is an authorised controller.
+       3. Verify actuator states are safe; revert unauthorised writes.
+       4. Preserve the capture for investigation. 
+
+critical 192.168.0.42 -> 192.168.0.12  4       23       T0855 Unauthorized Command                       T0855
+    What happened: unusual Modbus traffic from 192.168.0.42 (unknown host, not in the asset inventory) to 192.168.0.12 (PLC-2), Write Multiple Registers, consistent with T0855 Unauthorized Command. Seen by 4 detector(s) over 300.2 s; connection never seen in benign traffic; write request from unauthorised host.
+    Observed values:
+       distinct function codes = 2.0 (above normal; median 1.0, 98th pct 1.0)
+       share of writes = 0.5 (above normal; median 0.0, 98th pct 0.0)
+       share of reads = 0.5 (below normal; median 1.0, 98th pct 1.0)
+       (normal range from all connections (this connection was not in the training data))
+    False alarm: unlikely: connection never seen in benign traffic; write request from unauthorised host.
+    Urgency: immediate.
+    What to do now:
+       1. Identify which registers/coils were written and by whom.
+       2. Confirm the writing host is an authorised controller.
+       3. Verify actuator states are safe; revert unauthorised writes.
+       4. Preserve the capture for investigation. 
+
+low      192.168.0.21 -> 192.168.0.11  1       3        Unclassified anomaly                             benign
+low      192.168.0.11 -> 192.168.0.12  1       5        Unclassified anomaly                             benign
+low      192.168.0.21 -> 192.168.0.11  2       3        Unclassified anomaly                             benign
+medium   192.168.0.21 -> 192.168.0.11  2       5        Unclassified anomaly                             benign
+low      192.168.0.11 -> 192.168.0.12  2       3        Unclassified anomaly                             benign
+low      192.168.0.21 -> 192.168.0.12  1       4        Unclassified anomaly                             benign
+low      192.168.0.11 -> 192.168.0.12  1       3        Unclassified anomaly                             benign
+low      192.168.0.21 -> 192.168.0.12  1       3        Unclassified anomaly                             benign
+critical 192.168.0.21 -> 192.168.0.11  2       195      T0830 Adversary-in-the-Middle                    T0831
+    What happened: unusual Modbus traffic from 192.168.0.21 (HMI-1 (monitoring)) to 192.168.0.11 (PLC-1), Read Holding Registers, consistent with T0830 Adversary-in-the-Middle. Seen by 2 detector(s) over 60.5 s.
+    Observed values:
+       times each request was on the wire = 2.0 (above normal; median 1.0, 98th pct 1.0)
+       (normal range from this connection's training traffic)
+    False alarm: unlikely.
+    Urgency: immediate.
+    What to do now:
+       1. Check the ARP tables of the PLC and HMI for duplicated MACs.
+       2. Confirm no unexpected host is relaying traffic.
+       3. Move the affected segment to static ARP if supported.
+       4. Preserve the capture for investigation. 
+
+low      192.168.0.21 -> 192.168.0.12  1       3        Unclassified anomaly                             benign
+low      192.168.0.21 -> 192.168.0.12  1       3        Unclassified anomaly                             benign
+critical 192.168.0.42 -> 192.168.0.11  3       430      T0831 Manipulation of Control (possible replay)  T0831
+    What happened: unusual Modbus traffic from 192.168.0.42 (unknown host, not in the asset inventory) to 192.168.0.11 (PLC-1), Read Holding Registers, consistent with T0831 Manipulation/Replay. Seen by 3 detector(s) over 179.5 s; connection never seen in benign traffic.
+    False alarm: unlikely: connection never seen in benign traffic.
+    Urgency: immediate.
+    What to do now:
+       1. Identify the sending host; these requests should only come from the usual client.
+       2. Compare recent commands with the normal operating sequence.
+       3. Check whether identical requests are being re-sent.
+       4. Verify setpoints and actuator states against the process plan.
+       5. Preserve the capture for investigation. 
+
+medium   192.168.0.11 -> 192.168.0.12  2       11       Unclassified anomaly                             benign
+low      192.168.0.21 -> 192.168.0.12  1       3        Unclassified anomaly                             benign
+low      192.168.0.21 -> 192.168.0.12  1       3        Unclassified anomaly                             benign
+low      192.168.0.21 -> 192.168.0.12  2       3        Unclassified anomaly                             benign
+low      192.168.0.12 -> 192.168.0.11  1       3        Unclassified anomaly                             benign
+low      192.168.0.21 -> 192.168.0.12  1       3        Unclassified anomaly                             benign
+low      192.168.0.11 -> 192.168.0.12  1       4        Unclassified anomaly                             benign
+low      192.168.0.21 -> 192.168.0.12  2       4        Unclassified anomaly                             benign
+medium   192.168.0.12 -> 192.168.0.11  2       10       Unclassified anomaly                             benign
+low      192.168.0.21 -> 192.168.0.11  2       4        Unclassified anomaly                             benign
+low      192.168.0.21 -> 192.168.0.11  1       4        Unclassified anomaly                             benign
+low      192.168.0.11 -> 192.168.0.12  1       4        Unclassified anomaly                             benign
+low      192.168.0.11 -> 192.168.0.12  1       6        Unclassified anomaly                             benign
+low      192.168.0.21 -> 192.168.0.11  1       3        Unclassified anomaly                             benign
+low      192.168.0.11 -> 192.168.0.12  1       3        Unclassified anomaly                             benign
+low      192.168.0.12 -> 192.168.0.11  1       3        Unclassified anomaly                             benign
+low      192.168.0.21 -> 192.168.0.11  1       4        Unclassified anomaly                             benign
+low      192.168.0.11 -> 192.168.0.12  2       4        Unclassified anomaly                             benign
+low      192.168.0.21 -> 192.168.0.11  2       4        Unclassified anomaly                             benign
+low      192.168.0.12 -> 192.168.0.11  1       5        Unclassified anomaly                             benign
+low      192.168.0.21 -> 192.168.0.12  1       3        Unclassified anomaly                             benign
+low      192.168.0.11 -> 192.168.0.12  2       4        Unclassified anomaly                             benign
+low      192.168.0.12 -> 192.168.0.11  2       3        Unclassified anomaly                             benign
+low      192.168.0.12 -> 192.168.0.11  2       3        Unclassified anomaly                             benign
+low      192.168.0.21 -> 192.168.0.11  1       4        Unclassified anomaly                             benign
+medium   192.168.0.21 -> 192.168.0.12  2       6        Unclassified anomaly                             benign
+low      192.168.0.11 -> 192.168.0.12  1       5        Unclassified anomaly                             benign
+low      192.168.0.21 -> 192.168.0.11  2       4        Unclassified anomaly                             benign
+low      192.168.0.12 -> 192.168.0.11  1       4        Unclassified anomaly                             benign
+medium   192.168.0.21 -> 192.168.0.11  2       5        Unclassified anomaly                             benign

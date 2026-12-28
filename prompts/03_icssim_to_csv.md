@@ -1,36 +1,30 @@
-# 03 — `icssim_to_csv.py`
+# 03 - `icssim_to_csv.py`
 
-Create `icssim_to_csv.py` to passively analyze an existing ICSSIM PCAP offline and convert it, together with its attacker-summary CSV, into a transaction CSV. Do not transmit traffic, interact with devices, or modify the capture.
+Create `icssim_to_csv.py` to convert an ICSSIM PCAP plus its attack log into a transaction
+CSV. Offline only.
 
-## Parsing and request/response matching
+    python icssim_to_csv.py data/pcap/benign.pcap --out data/benign.csv
+    python icssim_to_csv.py data/pcap/attack.pcap data/attack_log.csv --out data/attack.csv
 
-Use Scapy’s `PcapReader` to stream packets. Parse Modbus/TCP ADUs (MBAP header and PDU). Match requests sent to destination port 502 with responses from source port 502 by connection and transaction ID, then calculate `latency_ms`.
+## Parsing
+- Stream raw frames with Scapy's `RawPcapReader` (pcap and pcapng) and unpack headers with
+  `struct`; Scapy fully parsing each packet is too slow for millions of packets.
+- Split a TCP payload into its ADUs. Skip anything that is not valid Modbus.
+- For FC 5 and 6 the second field is the written value, so set `quantity = 1`.
 
-Write these columns:
+## One row per transaction
+Match on client, server, client port and transaction ID, within `TIMEOUT_S = 5`:
+- `ts`: first time the request was seen
+- `latency_ms`: from there to the last copy of the response (0 if none)
+- `answered`: 1 or 0; `exception`: 1 if the response has the 0x80 bit
+- `copies`: how often the same request was on the wire. A man in the middle relays packets,
+  so his traffic shows 2 or more. A repeated request must not create a second row.
+- also `src_mac, dst_mac, func_code, start_addr, quantity, label`
 
-`ts, src_ip, dst_ip, src_mac, dst_mac, func_code, start_addr, quantity, latency_ms, exception, label`
+## Labels
+- Log window plus `GRACE_S = 10` s, and the attacker must be involved: by IP for scans, DDoS
+  and command injection; by MAC(any copy) for MITM and replay, which keep the victims' IPs.
+- Without an attack log, label everything `benign`.
+- Warn when attacker traffic ends up labeled benign. Print the row count per label.
 
-Emit one row per request and one row per response:
-
-- **Request row:** sender → PLC; extract `func_code`, `start_addr` (≥ 0), and `quantity` from the PDU; set `latency_ms = 0` and `exception = 0`.
-- **Response row:** PLC → requester; use the same `func_code` without the exception bit; set `start_addr = -1` and `quantity = 0`; set `latency_ms` to the time since the matching request; set `exception = 1` if the function code has the `0x80` bit set.
-
-`features.py` uses `start_addr >= 0` to distinguish requests from responses, including for write-request counting and alert direction. Reserve `-1` for response rows.
-
-## Labeling
-
-Label transactions using the attack-summary time windows and attacker identity:
-
-- Match attacker IP for scans, DDoS, and command-injection categories.
-- Match attacker MAC for MITM and replay categories, where victim IPs may be retained.
-- Apply a configurable grace period after each window end for packets still in flight. Default to `PAD_SECONDS` from `config.py`.
-- Use the attack-category-to-MITRE mappings from `config.py`.
-
-Warn if traffic matching an attacker identity falls outside the available log windows and would otherwise be labeled `"benign"`; do not silently treat missing log coverage as confirmed benign traffic. Also report how many rows were labeled within each attack window, so windows that produced no Modbus rows (such as scans or failed replays) are visible.
-
-## Command-line options and error handling
-
-- Support `--out-dir` to set the output location.
-- Support `--split-benign` to also write a benign-only CSV.
-- Handle malformed, truncated, or unmatched packets gracefully. Count and report these cases. An unmatched request must not produce a response row.
-- Document how malformed, truncated, unmatched, and otherwise unparseable packets are handled.
+Other options: `--out-dir`, `--split-benign`.

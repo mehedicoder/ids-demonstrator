@@ -1,26 +1,31 @@
-# 01 — `config.py`
+# 01 - `config.py`
 
-Create `config.py` to hold shared configuration and utilities for the pipeline.
+Create `config.py` with the constants and threshold code shared by all scripts.
 
 ## Constants
-
-- `WINDOW = 10` transactions and `STEP = 5` for statistical detectors.
-- `READ_FC = {1, 2, 3, 4}` and `WRITE_FC = {5, 6, 15, 16}`.
-- `FEATURES`, in this order: `req_rate`, `iat_std`, `read_fraction`, `write_fraction`, `unique_fc`, `addr_span`, `mean_quantity`, `latency_mean`, `exception_rate`.
-- `PCT_POINTS = (98.0, 99.5)` for the two operating points.
-- `PAD_SECONDS = 2.0`, the tail added to each attack window for responses still in flight.
-- `ATTACK_TO_MITRE`:
-  - `port-scan`, `ip-scan` → `T0846`
-  - `ddos` → `T0814`
-  - `mitm` → `T0830`
-  - `replay` → `T0831`
-  - `command-injection` → `T0855`
-- `ATTACK_ORDER`: the report order of those six categories.
+- `WINDOW = 10` transactions, `STEP = 5` (stride for scoring), `TRAIN_STEP = 1` (
+   step size for training and calibration). Explain that with a step size of 5, a poll cycle 
+  containing 5 requests always appears in the same alignment during training. 
+  A capture that begins at a different point in the cycle shifts that alignment, so it can look anomalous.
+- `READ_FC = {1,2,3,4}`, `WRITE_FC = {5,6,15,16}`, `PCT_POINTS = (98.0, 99.5)`
+- `FEATURES`, in order: `req_rate, iat_std, read_fraction, write_fraction, unique_fc,
+  addr_span, mean_quantity, latency_mean, exception_rate, unanswered_rate, mean_copies`
+- `LOG_FEATURES = {req_rate, iat_std, latency_mean}`: heavy-tailed, used as log1p
+- `PAD_SECONDS = 2.0`, `ATTACK_TO_MITRE`, `ATTACK_ORDER` (the six categories from ICSSIM)
 
 ## Functions
+- `load_intervals(attack_log, pad)`: list of `(start, end + pad, technique)`; strip
+  whitespace, keep unknown attack names unchanged.
+- `label_for_ts(ts, intervals)`: first technique containing `ts` (inclusive), else `benign`.
+- `calibrate(raw, p50, p98, p995)`: piecewise linear, p50 -> 0, p98 -> 0.5, p99.5 -> 1.0,
+  clipped. Percentiles may be arrays, one per score. It is a percentile scale, not a
+  probability, and it saturates at 1.0.
+- `pair_keys(meta)`: list of `(src_ip, dst_ip)`.
+- `balanced_sample(meta, cap, floor, seed)`: row numbers with at most `cap` windows per
+  connection and repeat rarer connections up to `min(floor, 50 x their count)`.
 
-- `load_intervals(attack_log, pad=PAD_SECONDS)`: Read an ICSSIM attacker-summary CSV with columns such as `attack`, `startStamp`, and `endStamp`. Strip whitespace from headers and values. Return a list of `(start, end + pad, technique)` tuples. Map known attack names through `ATTACK_TO_MITRE`; return unknown attack names unchanged.
-- `label_for_ts(ts, intervals)`: Return the technique from the first interval containing `ts`, using inclusive bounds; otherwise return `"benign"`.
-- `calibrate(raw, p50, p98, p995)`: Accept a scalar or array of raw anomaly scores and map scores piecewise-linearly to the shared 0–1 scale: `p50 → 0`, `p98 → 0.5`, and `p99.5 → 1.0`. Clip values below `p50` to `0` and above `p99.5` to `1.0`. Guard equal percentile values with a denominator floor of `1e-9`.
-
-Document that scores saturate at `1.0`, so windows above `p99.5` cannot be ranked against each other. Explain that every detector uses `calibrate`, making a calibrated score of `0.5` mean “as unusual as the top 2% of benign windows” across detectors. This is a percentile scale, not a probability.
+## Class `Thresholds`
+- `fit(raw_cal, keys_cal, raw_train, keys_train)`: pooled percentiles from the calibration
+  scores, and each connection's own percentiles from both sets.
+- `scores(raw, keys)`: calibrate with max(pooled, own) per connection; connections not seen
+  in training use the pooled values. This stops rare operator writes from always alarming.

@@ -62,7 +62,8 @@ TECHNIQUES = {
                "Move the affected segment to static ARP if supported.",
                "Preserve the capture for investigation."]),
     "T0831": ("Manipulation/Replay",
-              ["Compare recent commands with the normal operating sequence.",
+              ["Identify the sending host; these requests should only come from the usual client.",
+               "Compare recent commands with the normal operating sequence.",
                "Check whether identical requests are being re-sent.",
                "Verify setpoints and actuator states against the process plan.",
                "Preserve the capture for investigation."]),
@@ -80,7 +81,9 @@ invent hosts, techniques or values.
 Write 2 or 3 plain sentences (at most 70 words), no headings, no lists:
 - which host talked to which, by IP address and role, and the kind of Modbus traffic;
 - what was unusual, using the "assessment" given for each value (above, below or within
-  normal) in everyday words, e.g. "requests came more slowly than usual";
+  normal) in everyday words. Never call something faster or slower unless its assessment
+  says so, keep the units as given, and if there are no values say only that the pattern
+  of requests was unusual;
 - how long it lasted.
 
 Do NOT give advice or next steps, do NOT judge whether it is a false alarm and do NOT
@@ -100,6 +103,18 @@ def is_local(url):
     return host in ("localhost", "127.0.0.1", "::1")
 
 
+# feature -> name with its unit. Used in the text and in the model's input, so neither has to
+# guess what a number means (latency was once reported in seconds instead of ms).
+LABELS = {
+    "req_rate": "request rate (requests/s)", "iat_std": "irregularity of request timing (s)",
+    "read_fraction": "share of reads", "write_fraction": "share of writes",
+    "unique_fc": "distinct function codes", "addr_span": "range of register addresses",
+    "mean_quantity": "registers per request", "latency_mean": "response time (ms)",
+    "exception_rate": "share of error replies", "unanswered_rate": "share of unanswered requests",
+    "mean_copies": "times each request was on the wire",
+}
+
+
 def assess(value, b):
     """Compare a value with its normal range in code, so the language model never has to.
     Above: higher than the 98th percentile. Below: lower than the 2nd percentile (or, for
@@ -115,16 +130,10 @@ def assess(value, b):
 def _with_normal_ranges(evidence, baselines):
     """Replace each deviating feature value by {value, normal range, assessment}."""
     ev = dict(evidence or {})
-    # Add sequence evidence from BERT if present
-    seq_ev = ev.get("sequence_evidence", {})
-    if seq_ev.get("surprising_records"):
-        lines.append("  BERT surprising records:")
-        for rec in seq_ev["surprising_records"][:3]:
-            lines.append(f"    - {rec.get("description", "?")} (surprise: {rec.get("surprise", 0):.2f} bits)")
     feats = ev.get("top_deviating_features")
     if feats and baselines:
         ev["top_deviating_features"] = {
-            k: ({"value": v, **baselines[k], "assessment": assess(v, baselines[k])}
+            LABELS.get(k, k): ({"value": v, **baselines[k], "assessment": assess(v, baselines[k])}
                 if k in baselines else {"value": v})
             for k, v in feats.items()}
     return ev
@@ -143,14 +152,39 @@ ADVICE = re.compile(
     r"|(^|[.!?:]\s+)(review|investigate|check|verify|agree|consult|consider|ensure|confirm|contact|monitor)\b",
     re.I)
 # names that only exist in the data the model was given, never in good prose
-FIELDS = re.compile(r"\b(unknown_hosts|top_deviating_features|normal_p2|normal_p98|normal_median|sequence_evidence|mean_perplexity|max_perplexity|unk_fraction|surprising_records|ground_truth|"
-                    r"normal_range_from|fused_score|n_events|mitre_hint|duration_s)\b")
+FIELDS = re.compile(r"\b(unknown_hosts|top_deviating_features|normal_p2|normal_p98|normal_median|ground_truth|"
+                    r"normal_range_from|fused_score|n_events|n_windows|mitre_hint|duration_s|" + "|".join(LABELS) + r")\b")
 IP = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b")
 MAX_WORDS = 90
 
 
-def check_summary(text, alert):
+SLOWER = re.compile(r"\b(slow(er|ly)?|less (often|frequent\w*)|fewer|lower rate|(low|reduced) (request )?rate)\b", re.I)
+FASTER = re.compile(r"\b(fast(er)?|quick(er|ly)|more (often|frequent\w*|requests)|higher rate|"
+                    r"(high|increased) (request )?rate|large number|flood\w*|rapid\w*)\b", re.I)
+WRONG_UNIT = re.compile(r"(latency|response time|delay)[^.]{0,60}?\d(\.\d+)?\s*(s|sec|seconds?)\b", re.I)
+
+
+def contradiction(text, alert, baselines):
+    """A direction or unit in the summary that the measured values do not support, or None.
+    Response time counts as well: "slowly" may refer to late answers."""
+    feats = (alert.get("evidence") or {}).get("top_deviating_features") or {}
+    seen = {k: assess(v, baselines[k]) for k, v in feats.items() if baselines and k in baselines}
+    slow = seen.get("req_rate") == "below normal" or seen.get("latency_mean") == "above normal"
+    fast = seen.get("req_rate") == "above normal"
+    if SLOWER.search(text) and not slow:
+        return "said slower without evidence"
+    if FASTER.search(text) and not fast:
+        return "said faster without evidence"
+    if WRONG_UNIT.search(text):
+        return "gave a response time in seconds"
+    return None
+
+
+def check_summary(text, alert, baselines=None):
     """Reason the model's summary cannot be used, or None if it is fine."""
+    wrong = contradiction(text, alert, baselines)
+    if wrong:
+        return wrong
     m = ADVICE.search(text)
     if m:
         return "gave advice (" + m.group(0).strip(" .:") + ")"
@@ -187,7 +221,7 @@ def prepare(alert, local=True, assets=None, baselines=None):
             else:
                 n_unknown += 1
                 named[k] = {"ip": f"unknown-host-{n_unknown}", "role": UNKNOWN}
-    keep = ("severity", "fused_score", "n_events", "models", "mitre_hint", "protocol")
+    keep = ("severity", "n_windows", "models", "mitre_hint", "protocol")
     out = {k: alert.get(k) for k in keep}
     out["duration_s"] = round(alert.get("last_seen", 0) - alert.get("first_seen", 0), 1)
     out["evidence"] = _with_normal_ranges(alert.get("evidence"), baselines)
@@ -229,18 +263,24 @@ def template_parts(alert, assets=None, baselines=None):
     ev = alert.get("evidence", {})
     fc = ev.get("function_code", "Modbus")
     src, dst = alert["src_ip"], alert["dst_ip"]
-    lines, outside = [], 0
+    lines, outside, inside = [], 0, 0
     for k, v in (ev.get("top_deviating_features") or {}).items():
         if baselines and k in baselines:
             b = baselines[k]
             where = assess(v, b)
-            outside += where != "within normal"
-            lines.append(f"   {k} = {v} ({where}; median {b['normal_median']}, 98th pct {b['normal_p98']})")
+            if where == "within normal":
+                inside += 1
+                continue
+            outside += 1
+            lines.append(f"   {LABELS.get(k, k)} = {v} ({where}; median {b['normal_median']}, 98th pct {b['normal_p98']})")
     if baselines and "_scope" in baselines and lines:
         lines.append(f"   (normal range from {baselines['_scope']})")
     values = ("Observed values:\n" + "\n".join(lines) + "\n") if lines else ""
+    findings = [r["finding"] for r in ev.get("rules", [])]
     # judged on the evidence, not on severity
-    if not lines:
+    if findings:
+        fa = f"unlikely: {'; '.join(findings)}"
+    elif not lines and not inside:
         fa = "cannot tell from the evidence"
     elif not outside:
         fa = "possible: every value is within its normal range"
@@ -252,7 +292,9 @@ def template_parts(alert, assets=None, baselines=None):
     role = lambda ip: assets.get(ip, "unknown host, not in the asset inventory")
     kind = f"consistent with {tid} {name}" if tid else "not matched to a known attack technique"
     what = (f"unusual Modbus traffic from {src} ({role(src)}) to {dst} ({role(dst)}), {fc}, {kind}. "
-            f"Seen by {len(alert['models'])} detector(s) over {alert['n_events']} window(s).")
+            f"Seen by {len(alert['models'])} detector(s) over "
+            f"{max(0, alert['last_seen'] - alert['first_seen']):.1f} s"
+            + (f"; {'; '.join(findings)}." if findings else "."))
     rest = f"{values}False alarm: {fa}.\nUrgency: {urgency}.\nWhat to do now:\n{steps_txt}"
     return what, rest
 
@@ -286,8 +328,9 @@ def build_explanation(alert, use_llm=False, model=None, url=None, timeout=60,
         try:
             payload = prepare(alert, local=local, assets=assets, baselines=baselines)
             summary = _clean_summary(_ollama(payload, model, url, timeout))
-            rejected = check_summary(summary, alert) if local else (
-                "gave advice" if ADVICE.search(summary) or FIELDS.search(summary) else None)
+            rejected = check_summary(summary, alert, baselines) if local else (
+                contradiction(summary, alert, baselines)
+                or ("gave advice" if ADVICE.search(summary) or FIELDS.search(summary) else None))
             if not summary:
                 rejected = "empty answer"
             if rejected is None:

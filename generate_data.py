@@ -1,6 +1,6 @@
 """Synthetic Modbus/TCP transaction logs, as a stand-in until real captures are provided.
 
-Writes data/benign.csv (benign only) and data/attack.csv (benign + labelled attacks).
+Writes data/synthetic/benign.csv (benign only) and data/synthetic/attack.csv (benign + labelled attacks).
 Labels use the same MITRE ATT&CK for ICS techniques as the ICSSIM pipeline, so the demo
 and evaluation run unchanged on real data. Columns:
     ts, src_ip, dst_ip, func_code, start_addr, quantity, latency_ms, exception, label
@@ -58,7 +58,7 @@ def attack(mitre, t, rng):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out-dir", default="data")
+    ap.add_argument("--out-dir", default="data/synthetic")
     ap.add_argument("--benign", type=int, default=12000)
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
@@ -77,7 +77,7 @@ def main():
 
     print(f"wrote {a.out_dir}/benign.csv ({len(train_rows)} rows) and "
           f"{a.out_dir}/attack.csv ({len(rows)} rows)")
-    print("note: synthetic data has no PCAP, so Method 3 (transformer) needs real captures.")
+    print(f"run: python run_demo.py --train {a.out_dir}/benign.csv --demo {a.out_dir}/attack.csv")
 
 
 if __name__ == "__main__":

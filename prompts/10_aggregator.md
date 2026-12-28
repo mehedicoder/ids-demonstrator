@@ -1,56 +1,38 @@
-# 10 — `aggregator.py`
+# 10 - `aggregator.py`
 
-Create `aggregator.py` to group detector events into incidents and map them to MITRE techniques.
+Create `Aggregator(gap_seconds=10.0, normal_rate=5.0)`; `normal_rate` is the highest normal
+request rate. `ingest(events)` keeps anomalies, `alerts()` returns incidents by time.
 
-## `Aggregator`
+## Grouping
+Group by unordered host pair and protocol. Start a new incident after a gap of more than
+`gap_seconds`. Test that EVERY incident becomes an alert, not only the last one per pair.
 
-Initialize with `Aggregator(gap_seconds=10.0)`. Implement `ingest(events)` to retain anomalous events.
+## MITRE hint: check from top to bottom, stop at the first match
+1. The write rule fired -> T0855
+2. New host pair using 5 or more registers never used in benign traffic -> T0846
+3. Request rate above 10 x `normal_rate` in at least half the windows -> T0814
+4. `mean_copies >= 1.5` (requests relayed) in at least half the windows -> T0830
+5. `exception_rate > 0.3` (many error replies) in at least half the windows -> T0846
+6. New host pair, nothing above fits -> T0831 (possible replay)
+7. Nothing fits -> `Unclassified anomaly``
 
-Implement `alerts()` to group events by unordered host pair and protocol, so both directions of a conversation belong to the same group. Split a group into separate incidents when consecutive events are more than `gap_seconds` apart.
+## Severity
+- critical: write rule, new connection with 3+ windows, or a hint with 2 models and 5+ windows
+- high: any other new connection, or a hint with 2+ windows
+- medium: no hint, but 2 models and 5+ windows
+- low: everything else
 
-### Direction
+## Alert fields
+`alert_id, first_seen, last_seen, src_ip, dst_ip, protocol, severity, fused_score, n_events,
+n_windows, models, mitre_hint, evidence, ground_truth, ground_truths, explanation`
+- `src_ip`, `dst_ip`: from the write rule's event, else the connection rule's event, else the
+  event with the highest score.
+- `evidence`: function code, most unusual features and reconstruction error, all from ONE
+  typical window (closest to the incident's median), plus the findings of the rules. If the
+  write rule fired, show the write function code.
+- `ground_truth`: the most common attack label in the incident (on a tie, the smallest ID), or
+  `benign` if there is none. `ground_truths`: number of events per label. For checking only.
+- `fused_score = min(1, max_score * (1 + 0.15 * (n_models - 1)))`: the highest score, raised by
+  15% for each extra detector or rule that agrees. For information; `severity` ignores it.
 
-Report each alert as requester → responder:
-
-- If a rule event is present, use writer → target.
-- Otherwise, each event votes using its window’s `request_fraction`: if it is greater than `0.5`, the event’s `src_ip` is the requester; if less than `0.5`, its `dst_ip` is the requester.
-- If there are no votes, use the direction of the highest-scoring event.
-
-### Fusion and severity
-
-Calculate the fused score as:
-
-`fused = min(1, max_score × (1 + 0.15 × (n_models − 1)))`
-
-Assign severity as follows:
-
-- `critical` if `fused >= 0.95` and there are at least 5 events.
-- `high` if `fused >= 0.8`.
-- `medium` if `fused >= 0.6`.
-- Otherwise, `low`.
-- An incident with events from only one model and fewer than 3 events is always `low`.
-
-### MITRE hint
-
-- If a rule event is present, its `context["mitre"]` takes priority.
-- Otherwise, derive the hint from the strongest statistical event’s evidence:
-  - `req_rate > 50` → `T0814`
-  - `addr_span > 100` or `exception_rate > 0.3` → `T0846`
-  - Otherwise → `"Unclassified anomaly"`
-- Do not infer `T0855` from statistical evidence of writes. Routine writes are normal; only the write rule can produce a `T0855` hint.
-
-### Evidence and ground truth
-
-- Include the function-code name and the strongest statistical event’s context, excluding `ground_truth`, `dominant_function_code`, and `request_fraction`.
-- If the write rule fired, use the written function code and add:
-  `rule = {finding, writer, target, write_requests}`
-  where `write_requests` is summed across the incident.
-- Set `ground_truth` to the most common non-benign event label, or `"benign"` if there are none. Make tie resolution deterministic and document the rule used.
-
-Emit alerts with this schema:
-
-`alert_id, first_seen, last_seen, src_ip, dst_ip, protocol, severity, fused_score, n_events, models, mitre_hint, evidence, ground_truth, explanation`
-
-Implement `write_jsonl` and include Modbus function-code names.
-
-Document this fusion limitation: the formula assumes models fail independently. If multiple models are weak on the same rare pattern, such as HMI writes, their agreement can inflate severity.
+Also write `write_jsonl(alerts, path)`.

@@ -3,141 +3,144 @@ and attaches a MITRE ATT&CK for ICS hint.
 
 Alert schema:
 {alert_id, first_seen, last_seen, src_ip, dst_ip, protocol, severity, fused_score,
- n_events, models, mitre_hint, evidence, ground_truth, explanation}
+ n_events, n_windows, models, mitre_hint, evidence, ground_truth, explanation}
 """
-
 import json
 import uuid
-from collections import Counter, defaultdict
+from collections import Counter
+
+import numpy as np
 
 FC_NAMES = {1: "Read Coils", 2: "Read Discrete Inputs", 3: "Read Holding Registers",
             4: "Read Input Registers", 5: "Write Single Coil", 6: "Write Single Register",
             15: "Write Multiple Coils", 16: "Write Multiple Registers", 43: "Read Device ID"}
 
+FLOOD_FACTOR = 10        # times the highest normal request rate
+SCAN_ADDRESSES = 5       # distinct registers nobody reads in normal traffic
+RELAY_SHARE = 0.5        # share of windows in which requests appear on the wire twice
 
-def mitre_hint(ctx):
-    """Guess a technique from a statistical model's context. Writes are not guessed
-    here: routine writes are normal, so T0855 comes only from the write rule."""
-    f = ctx.get("top_deviating_features", {})
-    if f.get("req_rate", 0) > 50:
-        return "T0814 Denial of Service"
-    if f.get("addr_span", 0) > 100 or f.get("exception_rate", 0) > 0.3:
+UNCLASSIFIED = "Unclassified anomaly"
+
+
+def mitre_hint(windows, new_conn, writes, normal_rate):
+    """Technique suggested by an incident's evidence, most specific first.
+    Routine writes are normal, so T0855 only ever comes from the write rule."""
+    if writes:
+        return writes[0]["context"]["mitre"]
+    unknown = {x for e in new_conn for x in e["context"]["unknown_addresses"]}
+    if len(unknown) >= SCAN_ADDRESSES:           # before the flood check: scans are fast too
         return "T0846 Remote System Discovery"
-    return "Unclassified anomaly"
+    feats = [e["context"]["features"] for e in windows if "features" in e["context"]]
+    if feats:
+        if sum(f["req_rate"] > FLOOD_FACTOR * normal_rate for f in feats) >= len(feats) / 2:
+            return "T0814 Denial of Service"
+        if sum(f["mean_copies"] >= 1.5 for f in feats) >= RELAY_SHARE * len(feats):
+            return "T0830 Adversary-in-the-Middle"
+        if sum(f["exception_rate"] > 0.3 for f in feats) >= len(feats) / 2:
+            return "T0846 Remote System Discovery"
+    if new_conn:   # a new host sending only requests the PLC normally receives
+        return "T0831 Manipulation of Control (possible replay)"
+    return UNCLASSIFIED
+
+
+def severity(n_models, n_windows, new_conn, writes, hint):
+    """Both ML models watch the same windows, so their agreement counts less than a second
+    kind of evidence (a rule, or a recognised attack pattern) and less than persistence."""
+    if writes or (new_conn and n_windows >= 3):
+        return "critical"
+    if new_conn:
+        return "high"
+    if hint != UNCLASSIFIED and n_windows >= 2:
+        return "critical" if n_models >= 2 and n_windows >= 5 else "high"
+    if n_windows >= 5 and n_models >= 2:
+        return "medium"
+    return "low"
+
+
+def typical_event(windows):
+    """The window closest to the incident's median features; it supplies the evidence. The most
+    extreme window is often at the edge, where it mixes two kinds of traffic and describes
+    neither. Prefers Method 2 events, which also carry a reconstruction error."""
+    windows = [e for e in windows if "reconstruction_error" in e["context"]] or windows
+    if not all("features" in e["context"] for e in windows):
+        return max(windows, key=lambda e: e["score"])
+    M = np.log1p([list(e["context"]["features"].values()) for e in windows])
+    spread = M.std(axis=0) + 1e-6
+    return windows[int((np.abs(M - np.median(M, axis=0)) / spread).sum(axis=1).argmin())]
 
 
 class Aggregator:
-    def __init__(self, gap_seconds=10.0):
-        self.gap = gap_seconds
+    def __init__(self, gap_seconds=10.0, normal_rate=5.0):
+        """normal_rate: highest normal request rate (requests/s), from the benign windows."""
+        self.gap, self.normal_rate = gap_seconds, normal_rate
         self.events = []
 
     def ingest(self, events):
         self.events += [e for e in events if e["is_anomaly"]]
 
     def alerts(self):
-        # group both directions of a conversation (request and response streams) together
+        # both directions of a conversation belong together
         by_pair = {}
         for e in sorted(self.events, key=lambda e: e["ts"]):
-            a, b = sorted((e["src_ip"], e["dst_ip"]))
-            key = (a, b, e["protocol"])
-            if key not in by_pair:
-                by_pair[key] = []
-            by_pair[key].append(e)
+            by_pair.setdefault((*sorted((e["src_ip"], e["dst_ip"])), e["protocol"]), []).append(e)
         out = []
-        for (src, dst, proto), evs in by_pair.items():
-            group = [evs[0]]
-            for e in evs[1:] + [None]:
-                if e is not None and e["ts"] - group[-1]["ts"] <= self.gap:
-                    group.append(e)
-                    continue
-            out.append(self._make_alert(src, dst, proto, group))
-            group = [e] if e is not None else []
+        for (_, _, proto), evs in by_pair.items():
+            group, end = [], None
+            for e in evs:
+                if group and e["ts"] - end > self.gap:      # quiet for a while: incident over
+                    out.append(self._make_alert(proto, group))
+                    group, end = [], None
+                group.append(e)
+                e_end = e.get("ts_end", e["ts"])
+                end = e_end if end is None else max(end, e_end)
+            out.append(self._make_alert(proto, group))
         return sorted(out, key=lambda a: a["first_seen"])
 
-    @staticmethod
-    def _direction(group):
-        """Report alerts as requester -> responder (e.g. attacker -> PLC).
-        A rule event knows its writer. Otherwise each event votes with its window's
-        request_fraction: mostly requests -> its src is the requester; mostly responses
-        -> its dst is. Without votes, keep the strongest event's direction."""
-        writers = [e for e in group if "mitre" in e["context"]]
-        if writers:
-            return writers[0]["src_ip"], writers[0]["dst_ip"]
-        votes = {}
-        for e in group:
-            rf = e["context"].get("request_fraction")
-            if rf is not None and rf != 0.5:
-                requester = e["src_ip"] if rf > 0.5 else e["dst_ip"]
-                votes[requester] = votes.get(requester, 0) + abs(rf - 0.5)
-        top = max(group, key=lambda e: e["score"])
-        if votes:
-            requester = max(votes, key=votes.get)
-            other = top["dst_ip"] if requester == top["src_ip"] else top["src_ip"]
-        return top["src_ip"], top["dst_ip"]
-
-    def _make_alert(self, src, dst, proto, group):
+    def _make_alert(self, proto, group):
         models = sorted({e["model_id"] for e in group})
-        max_score = max(e["score"] for e in group)
-        fused = min(1.0, max_score * (1 + 0.15 * (len(models) - 1)))
-        sev = ("critical" if fused >= 0.95 and len(group) >= 5 else
-               "high" if fused >= 0.8 else "medium" if fused >= 0.6 else "low")
-        if len(group) < 3 and len(models) == 1:
-            sev = "low"
-        ml = [e for e in group if "top_deviating_features" in e["context"]]
-        lead = max(ml or group, key=lambda e: e["score"])["context"]
-        fc = lead.get("dominant_function_code")
-        # a rule that knows its technique outranks the feature-based guess
-        rule_hint = next((e["context"]["mitre"] for e in group if "mitre" in e["context"]), None)
-        # Ensure truths is a Counter (handle edge cases)
-        # Get ground_truth values from all events in the group
-        ground_truths = [e["context"].get("ground_truth", "unknown") for e in group]
-        # Convert to Counter, handling empty case
-        if ground_truths:
-            truths = Counter(ground_truths)
-        else:
-            truths = Counter(["benign"])  # default
-        truth = next((t for t, _ in truths.most_common() if t != "benign"), "benign")
-        src, dst = self._direction(group)
-        writers = [e for e in group if "mitre" in e["context"]]
-        # Find the highest-scoring BERT event in the group for sequence evidence
-        bert_events = [e for e in group if e.get("model_id") == "modbus-packet-bert-v1"]
-        if bert_events:
-            best_bert = max(bert_events, key=lambda e: e["score"])
-            # Extract sequence evidence from the BERT event's context
-            seq_ctx = best_bert.get("context", {})
-            sequence_evidence = {
-                "dominant_function_code": seq_ctx.get("dominant_function_code"),
-                "mean_perplexity": seq_ctx.get("mean_perplexity"),
-                "max_perplexity": seq_ctx.get("max_perplexity"),
-                "unk_fraction": seq_ctx.get("unk_fraction"),
-                "surprising_records": seq_ctx.get("surprising_records", []),
-            }
-        else:
-            sequence_evidence = {}
+        writes = [e for e in group if "write_requests" in e["context"]]
+        new_conn = [e for e in group if "unknown_addresses" in e["context"]]
+        windows = [e for e in group if "rule" not in e["context"]]
+        n_windows = len({(e["src_ip"], e["dst_ip"], e["ts"]) for e in windows})
+        ml_models = {e["model_id"] for e in windows}
+        hint = mitre_hint(windows, new_conn, writes, self.normal_rate)
+        top = max(group, key=lambda e: e["score"])
+        lead = typical_event(windows) if windows else top
+        ctx = lead["context"]
+        fc = ctx["dominant_function_code"]
         evidence = {"function_code": FC_NAMES.get(fc, f"FC{fc}"),
-                    **{k: v for k, v in lead.items()
-                       if k not in ("ground_truth", "dominant_function_code", "request_fraction")}}
-        if writers:  # the rule's facts outrank the window statistics
-            wfc = writers[0]["context"].get("write_function_code", 16)
+                    "top_deviating_features": ctx.get("top_deviating_features", {})}
+        if "reconstruction_error" in ctx:
+            evidence["reconstruction_error"] = ctx["reconstruction_error"]
+        rules = []
+        if new_conn:
+            unknown = sorted({x for e in new_conn for x in e["context"]["unknown_addresses"]})
+            rules.append({"finding": new_conn[0]["context"]["rule"],
+                          "requests": sum(e["context"]["requests"] for e in new_conn),
+                          "registers_never_read_normally": len(unknown)})
+        if writes:
+            wfc = writes[0]["context"]["write_function_code"]
             evidence["function_code"] = FC_NAMES.get(wfc, f"FC{wfc}")
-            evidence["rule"] = {"finding": writers[0]["context"]["rule"],
-                                "writer": writers[0]["src_ip"], "target": writers[0]["dst_ip"],
-                                "write_requests": sum(e["context"]["write_requests"] for e in writers)}
-        evidence["sequence_evidence"] = sequence_evidence
-        confirmed = False
-        has_bert = "modbus-packet-bert-v1" in models
-        has_ae = "modbus-cnn-bilstm-ae-v1" in models
-        if has_bert and has_ae:
-            confirmed = True
+            rules.append({"finding": writes[0]["context"]["rule"], "writer": writes[0]["src_ip"],
+                          "target": writes[0]["dst_ip"],
+                          "write_requests": sum(e["context"]["write_requests"] for e in writes)})
+        if rules:
+            evidence["rules"] = rules
+        truths = Counter(e["context"]["ground_truth"] for e in group)
+        attacks = {t: n for t, n in truths.items() if t != "benign"}
+        truth = min(attacks, key=lambda t: (-attacks[t], t)) if attacks else "benign"  # ties: smallest id
+        src = writes[0] if writes else new_conn[0] if new_conn else top
         return {
             "alert_id": str(uuid.uuid4()),
-            "first_seen": group[0]["ts"], "last_seen": group[-1]["ts"],
-            "src_ip": src, "dst_ip": dst, "protocol": proto,
-            "severity": sev, "fused_score": round(fused, 3), "n_events": len(group),
-            "models": models, "mitre_hint": rule_hint or mitre_hint(lead),
-            "evidence": evidence,
-            "ground_truth": truth, "explanation": None,
-            "confirmed": confirmed,
+            "first_seen": group[0]["ts"],
+            "last_seen": max(e.get("ts_end", e["ts"]) for e in group),
+            "src_ip": src["src_ip"], "dst_ip": src["dst_ip"], "protocol": proto,
+            "severity": severity(len(ml_models), n_windows, new_conn, writes, hint),
+            "fused_score": round(min(1.0, top["score"] * (1 + 0.15 * (len(models) - 1))), 3),
+            "n_events": len(group), "n_windows": n_windows, "models": models,
+            "mitre_hint": hint, "evidence": evidence,
+            "ground_truth": truth, "ground_truths": dict(sorted(truths.items())),
+            "explanation": None,
         }
 
 

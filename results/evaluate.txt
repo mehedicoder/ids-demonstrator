@@ -1,0 +1,72 @@
+Method 1: Isolation Forest ...
+Method 2: autoencoder, seed 0 ...
+    AE net 1/3 epoch 10  recon_mse 0.01741
+    AE net 1/3 epoch 20  recon_mse 0.01363
+    AE net 1/3 epoch 30  recon_mse 0.01033
+    AE net 2/3 epoch 10  recon_mse 0.01946
+    AE net 2/3 epoch 20  recon_mse 0.01461
+    AE net 2/3 epoch 30  recon_mse 0.01308
+    AE net 3/3 epoch 10  recon_mse 0.01605
+    AE net 3/3 epoch 20  recon_mse 0.01498
+    AE net 3/3 epoch 30  recon_mse 0.01022
+
+=== threshold p98 ===
+windows                                        n       iforest   autoencoder        either          both
+detected: T0814                           18,403        100.0%        100.0%        100.0%        100.0%
+detected: T0830                               54        100.0%        100.0%        100.0%        100.0%
+   sent as 192.168.0.11                       14        100.0%        100.0%        100.0%        100.0%
+   sent as 192.168.0.12                       12        100.0%        100.0%        100.0%        100.0%
+   sent as 192.168.0.21                       20        100.0%        100.0%        100.0%        100.0%
+   sent as 192.168.0.22                        3        100.0%        100.0%        100.0%        100.0%
+   sent as 192.168.0.23                        5        100.0%        100.0%        100.0%        100.0%
+detected: T0831                              770         29.5%         89.4%         89.4%         29.5%
+   sent as 192.168.0.21                      195        100.0%        100.0%        100.0%        100.0%
+   sent as 192.168.0.42                      575          5.6%         85.7%         85.7%          5.6%
+detected: T0855                               73        100.0%        100.0%        100.0%        100.0%
+false alarms: held-out benign              9,669         1.04%         0.93%         1.74%         0.24%
+false alarms: clean part of capture       72,870          0.7%          2.6%          2.7%          0.6%
+flagged: normal hosts during attacks       6,728          3.2%          4.3%          5.2%          2.3%
+precision                                                0.975         0.910         0.907         0.979
+recall                                                   0.972         0.996         0.996         0.972
+F1                                                       0.973         0.951         0.949         0.975
+macro recall (mean of techniques)                        0.824         0.973         0.973         0.824
+
+=== threshold p995 ===
+windows                                        n       iforest   autoencoder        either          both
+detected: T0814                           18,403        100.0%        100.0%        100.0%        100.0%
+detected: T0830                               54        100.0%        100.0%        100.0%        100.0%
+   sent as 192.168.0.11                       14        100.0%        100.0%        100.0%        100.0%
+   sent as 192.168.0.12                       12        100.0%        100.0%        100.0%        100.0%
+   sent as 192.168.0.21                       20        100.0%        100.0%        100.0%        100.0%
+   sent as 192.168.0.22                        3        100.0%        100.0%        100.0%        100.0%
+   sent as 192.168.0.23                        5        100.0%        100.0%        100.0%        100.0%
+detected: T0831                              770         26.2%         81.0%         81.0%         26.2%
+   sent as 192.168.0.21                      195        100.0%        100.0%        100.0%        100.0%
+   sent as 192.168.0.42                      575          1.2%         74.6%         74.6%          1.2%
+detected: T0855                               73        100.0%        100.0%        100.0%        100.0%
+false alarms: held-out benign              9,669         0.28%         0.27%         0.47%         0.08%
+false alarms: clean part of capture       72,870          0.2%          0.7%          0.8%          0.2%
+flagged: normal hosts during attacks       6,728          2.1%          2.3%          2.7%          1.7%
+precision                                                0.992         0.974         0.972         0.994
+recall                                                   0.971         0.992         0.992         0.971
+F1                                                       0.981         0.983         0.982         0.982
+macro recall (mean of techniques)                        0.816         0.953         0.953         0.816
+
+Precision/recall/F1 are dominated by the DoS windows; macro recall is not.
+Precision and F1 leave out normal hosts during attacks (see the module docstring).
+
+Attack-log rows without a single Modbus transaction (invisible to every method here): port-scan at 1796213224, ip-scan at 1796214435, replay at 1796216305, replay at 1796217436
+
+=== alerts: 72 in 2.5 h, 8 high/critical ===
+   critical     8   with attack traffic   8   false alarms    0 (0.0/h)
+   high         0   with attack traffic   0   false alarms    0 (0.0/h)
+   medium      14   with attack traffic   0   false alarms   10 (4.0/h)
+   low         50   with attack traffic   0   false alarms   41 (16.3/h)
+   port-scan          T0846  no high/critical alert
+   ip-scan            T0846  no high/critical alert
+   mitm               T0830  3 high/critical alert(s), hint T0830
+   ddos               T0814  1 high/critical alert(s), hint T0814
+   replay             T0831  no high/critical alert
+   command-injection  T0855  2 high/critical alert(s), hint T0855
+   replay             T0831  no high/critical alert
+   replay             T0831  2 high/critical alert(s), hint T0830, T0831

@@ -1,30 +1,29 @@
-# 08 — `autoencoder.py` (Method 2)
+# 08 - `autoencoder.py` (Method 2)
 
-Create `autoencoder.py` implementing Method 2: a one-class CNN–BiLSTM reconstruction autoencoder in PyTorch, trained on benign windows.
+Create a one-class CNN-BiLSTM reconstruction autoencoder in PyTorch,
+`model_id = "modbus-cnn-bilstm-ae-v2"`. Input: `window_sequences`, shape `(WINDOW, 9)`; take
+the channel count from `SEQ_FEATURES`.
 
-Set `model_id = "modbus-cnn-bilstm-ae-v1"`. Inputs are per-transaction sequences from `window_sequences`, with shape `(WINDOW, 8)`. Derive the channel count from `SEQ_FEATURES`.
+## Network
+1. `Conv1d(9 -> 32, kernel 3, padding 1)` and ReLU
+2. BiLSTM encoder, hidden 32; join both final states into a 64-value latent vector
+3. Repeat it `WINDOW` times, BiLSTM decoder (hidden 32), `Linear(64 -> 9)`
 
-## Architecture
+## Training: `fit(meta_tr, X_tr, meta_cal, X_cal)`
+- Standardise per channel. Floor the spread at 0.5 for log times and 0.1 for the others, so
+  sub-millisecond jitter does not become a large error.
+- Train on a `balanced_sample` (cap 6000 per connection, floor 1000), so rare operator writes
+  are learned too.
+- MSE loss, Adam `lr=1e-3`, batch 128, 30 epochs.
+- Train 3 networks with different seeds and average them. A single network's replay detection
+  ranged from 48% to 99% depending on its seed.
 
-1. `Conv1d(8 → 32, kernel_size=3, padding=1)` followed by ReLU.
-2. A BiLSTM encoder with hidden size 32. Concatenate its final forward and backward hidden states to form a 64-value latent vector.
-3. Repeat the latent vector `WINDOW` times.
-4. Pass it through a BiLSTM decoder with hidden size 32.
-5. Apply `Linear(64 → 8)` to reconstruct the sequence.
+## Scoring
+- Raw score: window MSE of each network divided by its median on calibration data, then
+  averaged (1 = typical benign window).
+- `Thresholds` from calibration and training scores, as in Method 1.
+- `raw_scores(X)`, `scores(meta, X)`, `detect(meta, X, threshold, contexts=None)`. With
+  `contexts` from Method 1, events carry readable evidence; add `reconstruction_error`.
+- Score in batches of 1024 under `torch.no_grad()`.
 
-## Training and scoring
-
-- Standardize each channel using the benign training mean and standard deviation. Floor each standard deviation at `0.01` to prevent constant benign channels, such as exceptions, from producing extreme standardized values.
-- Train using MSE reconstruction loss and Adam with `lr=1e-3`, batch size 128, and a fixed seed.
-- Support an `epochs` parameter, defaulting to 30. Print training loss every five epochs.
-- Use per-window mean squared reconstruction error as the raw anomaly score.
-- Implement `fit(X_benign, calib=None)`. When a separate calibration set is provided, calibrate p50, p98, and p99.5 using that set.
-- Implement `raw_scores_array(X)` to score inputs in batches of 512 under `torch.no_grad()`.
-- Implement `detect(meta, X, threshold="p98"|"p995")`. Compute raw scores once for all windows and return events in the shared event schema. Include `reconstruction_error` and `dominant_function_code` in each event’s context.
-
-## Evaluation caveats
-
-Document these observed limitations:
-
-- Thresholds calibrated on one consecutive block may not hold across the full day.
-- Rare binary channels such as `is_write` (standard deviation approximately `0.046`) can be amplified roughly 22× by standardization, causing legitimate HMI write windows to receive high anomaly scores.
+Report results over several seeds, never from one good run.

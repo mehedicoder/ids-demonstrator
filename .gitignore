@@ -1,5 +1,6 @@
 # data and results stay local
 data/*.csv
+data/synthetic/
 data/pcap/*.pcap
 data/pcap/*.pcapng
 out/*
